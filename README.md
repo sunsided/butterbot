@@ -1,0 +1,106 @@
+# ButterBot in Rust
+
+> A Rust port of the [CircuitMess ButterBot] firmware, with register maps and
+> `embedded-hal` drivers for the chips on its board.
+
+ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around. Its stock
+firmware is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
+rewrites it in Rust, piece by piece, and checks every piece on a real robot.
+
+**Status: early.** The chip crates are published. The firmware builds and contains one spike;
+it does not replace the stock firmware yet.
+
+## What is here
+
+| Path | What |
+|---|---|
+| [`crates/`](crates) | Register maps and drivers for the board's I²C chips. `no_std`, tested on the host. |
+| [`firmware/`](firmware) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
+| [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
+| [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
+
+## Chip crates
+
+Each chip has a `-registers` crate with a typed register map, built on [`hardware-registers`],
+and a driver crate on `embedded-hal` 1.0.
+
+| Chip | Registers | Driver |
+|---|---|---|
+| TI TCA9555 16-bit I/O expander (also XL9555) | [`tca9555-registers`] | [`tca9555-ng`] |
+| BM8563 real-time clock | [`bm8563-registers`] | [`bm8563`] |
+| Silan SC7A20 accelerometer | [`sc7a20-registers`] | [`sc7a20`] |
+
+They do not depend on the robot and work on any `embedded-hal` platform.
+
+## Firmware
+
+A port to pure Rust is not possible without losing features: voice recognition is Espressif's
+closed-source esp-sr, and the radio stacks are binary blobs. The firmware is therefore a Rust
+application on ESP-IDF that calls those parts through FFI. Everything CircuitMess wrote
+themselves becomes Rust.
+
+| Phase | Scope | State |
+|---|---|---|
+| R | Register maps and drivers | Done |
+| 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Builds, not yet run on the robot |
+| 0b | Bluetooth: GATT server and client with bonding | Open |
+| 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Open |
+| 2 | Audio out: clips, speech synthesis, effects | Open |
+| 3 | Voice in: commands and phrase matching | Open |
+| 4 | Bluetooth: controller link and phone services | Open |
+| 5 | Vision: camera, faces, objects | Open |
+| 6 | Behaviour: state machine and routines | Open |
+
+## Getting started
+
+The chip crates need a stable Rust toolchain only:
+
+```sh
+task ci        # format check, clippy, tests
+```
+
+The firmware needs the Espressif toolchain:
+
+```sh
+cargo install espup ldproxy espflash
+espup install
+task firmware:build
+```
+
+The first build downloads ESP-IDF and takes a while.
+
+## Flashing a robot
+
+Back up the robot before the first flash. The tasks refuse to write to a board that has no
+backup named `butterbot`, so another ESP32 on the same machine cannot be hit by accident.
+
+```sh
+task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
+task firmware:flash PORT=/dev/ttyUSB0                   # writes the app only
+task firmware:monitor PORT=/dev/ttyUSB0
+task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
+```
+
+`firmware:flash` replaces only the app. The stock bootloader, the partition table, the speech
+and vision models and the settings stay as they are, so the robot must run stock firmware
+v1.1 before. A backup holds the Bluetooth keys of the robot: keep `backups/` out of Git.
+
+This is unofficial firmware. Flashing it is at your own risk.
+
+## Licence
+
+The chip crates are licensed under EUPL-1.2, MIT or Apache-2.0, at your option.
+
+This project is not affiliated with CircuitMess. ButterBot is their product; the original
+firmware is at [CircuitMess/ButterBot-Firmware-Public].
+
+[CircuitMess ButterBot]: https://circuitmess.com
+[CircuitMess/ButterBot-Firmware-Public]: https://github.com/CircuitMess/ButterBot-Firmware-Public
+[Task]: https://taskfile.dev
+[`hardware-registers`]: https://crates.io/crates/hardware-registers
+[`tca9555-registers`]: https://crates.io/crates/tca9555-registers
+[`tca9555-ng`]: https://crates.io/crates/tca9555-ng
+[`bm8563-registers`]: https://crates.io/crates/bm8563-registers
+[`bm8563`]: https://crates.io/crates/bm8563
+[`sc7a20-registers`]: https://crates.io/crates/sc7a20-registers
+[`sc7a20`]: https://crates.io/crates/sc7a20
