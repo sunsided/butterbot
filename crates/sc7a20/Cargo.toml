@@ -1,0 +1,20 @@
+[package]
+name = "sc7a20"
+description = "A platform-agnostic embedded-hal driver for the Silan SC7A20 accelerometer"
+categories = ["embedded", "hardware-support", "no-std"]
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sc7a20-registers.workspace = true
+embedded-hal.workspace = true
+
+[dev-dependencies]
+fake-bus.workspace = true
