@@ -1,0 +1,17 @@
+[package]
+name = "tca9555-registers"
+description = "A typed map of the TI TCA9555 16-bit I²C I/O expander registers"
+categories = ["embedded", "hardware-support", "no-std"]
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bitfield-struct.workspace = true
+hardware-registers.workspace = true
