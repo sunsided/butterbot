@@ -1,9 +1,11 @@
-# Espressif ESP32 Partition Table
+# Partition layout of the stock firmware v1.1, as found on the robot.
+# The offsets are what ESP-IDF computes from the sizes; they are spelled out because
+# espflash cannot parse a table without them.
 # Name,  Type, SubType, Offset,  Size
-nvs, data, nvs, , 0x6000
-factory, app, factory, , 8640k
-model, data, spiffs, , 3309k
-storage,  data, spiffs, , 212k
-human_face_det,   data,  spiffs,      ,  200K,
-human_face_feat,   data,  spiffs,      , 1265K,
-objdet, 0x40, 0x0, , 2660k
+nvs, data, nvs, 0x9000, 0x6000
+factory, app, factory, 0x10000, 8640k
+model, data, spiffs, 0x880000, 3309k
+storage,  data, spiffs, 0xbbc000, 212k
+human_face_det,   data,  spiffs, 0xbf1000,  200K,
+human_face_feat,   data,  spiffs, 0xc23000, 1265K,
+objdet, 0x40, 0x0, 0xd60000, 2660k

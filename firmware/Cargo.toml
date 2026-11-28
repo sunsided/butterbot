@@ -43,6 +43,12 @@ remote_component = { name = "espressif/esp-sr", version = "2.4.6" }
 bindings_header = "src/esp_sr_bindings.h"
 bindings_module = "esp_sr"
 
+# The speech synthesizer of the C++ firmware: flite with its patches. See vendor/README.md.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = "vendor/flite"
+bindings_header = "src/flite_bindings.h"
+bindings_module = "flite"
+
 # Same rules as the host workspace, except that FFI needs `unsafe`.
 [lints.rust]
 missing_docs = "deny"

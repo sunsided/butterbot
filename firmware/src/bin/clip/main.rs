@@ -5,6 +5,7 @@
 //! decoder of `butterbot-audio`, not the Helix decoder of the C++ firmware.
 
 use butterbot_audio::decode_aac;
+use butterbot_firmware::diagnostics::unused_stack;
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, SAMPLE_RATE_HZ, Speaker};
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
@@ -116,10 +117,4 @@ fn load(path: &'static str) -> Result<Vec<i16>, Box<dyn Error + Send + Sync>> {
         })?;
 
     decoder.join().map_err(|_| "decoder thread panicked")?
-}
-
-/// The smallest amount of free stack the calling thread has had so far, in bytes.
-fn unused_stack() -> u32 {
-    // SAFETY: a null handle asks about the calling task, which exists.
-    unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) }
 }

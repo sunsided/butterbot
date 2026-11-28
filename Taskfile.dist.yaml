@@ -131,7 +131,7 @@ tasks:
         espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x0 "$file"
 
   firmware:flash:
-    desc: "Build the firmware and write only its app image to the connected ButterBot (BIN=voice|ble|bringup|tone|clip)"
+    desc: "Build the firmware and write only its app image to the connected ButterBot (BIN=voice|ble|bringup|tone|clip|speak)"
     summary: |
       Writes the app image to the factory partition at 0x10000 and nothing else. The stock
       bootloader (with its power-pin hook), the partition table, the speech models, NVS and
@@ -143,14 +143,14 @@ tasks:
     requires:
       vars:
         - name: BIN
-          enum: [voice, ble, bringup, tone, clip]
+          enum: [voice, ble, bringup, tone, clip, speak]
     vars:
       ELF: firmware/target/xtensa-esp32s3-espidf/debug/{{.BIN}}
       IMAGE: firmware/target/{{.BIN}}.bin
     cmds:
       - task: firmware:guard
       - task: firmware:build
-      - espflash save-image --chip esp32s3 {{.ELF}} {{.IMAGE}}
+      - espflash save-image --chip esp32s3 --flash-size 16mb --partition-table firmware/partitions.csv {{.ELF}} {{.IMAGE}}
       - espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x10000 {{.IMAGE}}
 
   firmware:monitor:

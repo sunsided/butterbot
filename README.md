@@ -45,7 +45,7 @@ themselves becomes Rust.
 | 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
 | 0b | Bluetooth: GATT server and client with bonding | Done: bonds with a Linux host, bond survives a reset |
 | 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Done |
-| 2 | Audio out: clips, speech synthesis, effects | Started: test tone and three of the stock sound clips play; speech and effects open |
+| 2 | Audio out: clips, speech synthesis, effects | Test tone, stock sound clips and speech proven on the robot; effects and the playback service open |
 | 3 | Voice in: commands and phrase matching | Open |
 | 4 | Bluetooth: controller link and phone services | Open |
 | 5 | Vision: camera, faces, objects | Open |
@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```
@@ -98,6 +98,10 @@ The chip crates are licensed under EUPL-1.2, MIT or Apache-2.0, at your option.
 
 The sound clips are decoded with [Symphonia](https://github.com/pdeljanov/Symphonia)
 (MPL-2.0), used as an unmodified dependency.
+
+Speech uses [flite](https://github.com/festvox/flite), vendored in `firmware/vendor/flite` with the
+patches of the original firmware. Its files carry their own licence notices (Carnegie Mellon
+University and others, BSD-style); see `firmware/vendor/README.md`.
 
 This project is not affiliated with CircuitMess. ButterBot is their product; the original
 firmware is at [CircuitMess/ButterBot-Firmware-Public][upstream].
