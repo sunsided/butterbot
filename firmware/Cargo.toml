@@ -1,0 +1,29 @@
+[package]
+name = "butterbot-firmware"
+description = "Rust firmware for the CircuitMess ButterBot (phase 0 spike)"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a member of the host workspace: different target and toolchain.
+[workspace]
+
+[dependencies]
+esp-idf-svc = "0.54.2"
+log = "0.4"
+
+[build-dependencies]
+embuild = { version = "0.33.7", features = ["espidf"] }
+
+[profile.dev]
+# Unoptimized Rust on top of ESP-IDF does not fit comfortably and is too slow for audio.
+opt-level = "s"
+
+[profile.release]
+opt-level = "s"
+
+# Speech recognition: closed-source Espressif libraries, same version as the C++ firmware.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp-sr", version = "2.4.6" }
+bindings_header = "src/esp_sr_bindings.h"
+bindings_module = "esp_sr"

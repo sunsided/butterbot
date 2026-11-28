@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Built for the ESP32-S3 with its own toolchain; use `task firmware:build`.
+exclude = ["firmware"]
 
 [workspace.package]
 version = "0.1.0"
