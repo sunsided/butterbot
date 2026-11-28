@@ -1,0 +1,19 @@
+[package]
+name = "butterbot-base-board"
+description = "A platform-agnostic embedded-hal driver for the base board of the CircuitMess ButterBot"
+publish = false
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+embedded-hal.workspace = true
+
+[dev-dependencies]
+fake-bus.workspace = true
