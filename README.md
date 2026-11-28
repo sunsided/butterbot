@@ -7,7 +7,7 @@ ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around.
 [stock firmware][upstream] is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
 rewrites it in Rust, piece by piece, and checks every piece on a real robot.
 
-**Status: early.** The chip crates are published. The firmware builds and contains one spike;
+**Status: early.** The chip crates are published. The firmware contains one spike, proven on the robot;
 it does not replace the stock firmware yet.
 
 ## What is here
@@ -42,7 +42,7 @@ themselves becomes Rust.
 | Phase | Scope | State |
 |---|---|---|
 | R | Register maps and drivers | Done |
-| 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Builds, not yet run on the robot |
+| 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
 | 0b | Bluetooth: GATT server and client with bonding | Open |
 | 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Open |
 | 2 | Audio out: clips, speech synthesis, effects | Open |
