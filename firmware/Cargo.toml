@@ -20,6 +20,7 @@ log = "0.4"
 
 # Board bring-up: the chip drivers of this repository on a shared I2C bus.
 bm8563 = { path = "../crates/bm8563" }
+butterbot-audio = { path = "../crates/butterbot-audio" }
 butterbot-base-board = { path = "../crates/butterbot-base-board" }
 embedded-hal = "1.0.0"
 embedded-hal-bus = "0.3.0"

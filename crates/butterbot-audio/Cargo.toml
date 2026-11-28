@@ -1,0 +1,16 @@
+[package]
+name = "butterbot-audio"
+description = "Audio decoding for the Rust firmware of the CircuitMess ButterBot"
+publish = false
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+symphonia = { version = "0.6.1", default-features = false, features = ["aac"] }
