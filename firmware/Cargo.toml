@@ -27,3 +27,12 @@ opt-level = "s"
 remote_component = { name = "espressif/esp-sr", version = "2.4.6" }
 bindings_header = "src/esp_sr_bindings.h"
 bindings_module = "esp_sr"
+
+# Same rules as the host workspace, except that FFI needs `unsafe`.
+[lints.rust]
+missing_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"
