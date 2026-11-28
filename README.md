@@ -1,10 +1,10 @@
 # ButterBot in Rust
 
-> A Rust port of the [CircuitMess ButterBot] firmware, with register maps and
+> A Rust port of the [CircuitMess ButterBot] [firmware][upstream], with register maps and
 > `embedded-hal` drivers for the chips on its board.
 
-ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around. Its stock
-firmware is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
+ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around. Its
+[stock firmware][upstream] is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
 rewrites it in Rust, piece by piece, and checks every piece on a real robot.
 
 **Status: early.** The chip crates are published. The firmware builds and contains one spike;
@@ -92,10 +92,10 @@ This is unofficial firmware. Flashing it is at your own risk.
 The chip crates are licensed under EUPL-1.2, MIT or Apache-2.0, at your option.
 
 This project is not affiliated with CircuitMess. ButterBot is their product; the original
-firmware is at [CircuitMess/ButterBot-Firmware-Public].
+firmware is at [CircuitMess/ButterBot-Firmware-Public][upstream].
 
 [CircuitMess ButterBot]: https://circuitmess.com
-[CircuitMess/ButterBot-Firmware-Public]: https://github.com/CircuitMess/ButterBot-Firmware-Public
+[upstream]: https://github.com/CircuitMess/ButterBot-Firmware-Public
 [Task]: https://taskfile.dev
 [`hardware-registers`]: https://crates.io/crates/hardware-registers
 [`tca9555-registers`]: https://crates.io/crates/tca9555-registers
