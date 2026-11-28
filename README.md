@@ -7,7 +7,7 @@ ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around.
 [stock firmware][upstream] is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
 rewrites it in Rust, piece by piece, and checks every piece on a real robot.
 
-**Status: early.** The chip crates are published. The firmware contains one spike, proven on the robot;
+**Status: early.** The chip crates are published. The firmware consists of two spikes, both proven on the robot;
 it does not replace the stock firmware yet.
 
 ## What is here
@@ -43,7 +43,7 @@ themselves becomes Rust.
 |---|---|---|
 | R | Register maps and drivers | Done |
 | 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
-| 0b | Bluetooth: GATT server and client with bonding | Open |
+| 0b | Bluetooth: GATT server and client with bonding | Done: bonds with a Linux host, bond survives a reset |
 | 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Open |
 | 2 | Audio out: clips, speech synthesis, effects | Open |
 | 3 | Voice in: commands and phrase matching | Open |
@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash PORT=/dev/ttyUSB0                   # writes the app only
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```
