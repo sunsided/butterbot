@@ -8,6 +8,12 @@ publish = false
 # Not a member of the host workspace: different target and toolchain.
 [workspace]
 
+[features]
+# Switch off again when the power button is released within a second of power-on, as the
+# stock firmware does. Off by default: a reset over the serial port boots without the button
+# held, so the robot would switch off after every flash.
+power-button-check = []
+
 [dependencies]
 esp-idf-svc = "0.54.2"
 log = "0.4"

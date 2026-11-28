@@ -62,6 +62,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let peripherals = Peripherals::take()?;
     let pins = peripherals.pins;
+
+    // PIN_BTN = 42, high while pressed.
+    let button_pin = PinDriver::input(pins.gpio42, Pull::Floating)?;
+    #[cfg(feature = "power-button-check")]
+    power::confirm_power_on(|| button_pin.is_high());
+
     let config = I2cConfig::new().baudrate(I2C_KILOHERTZ.kHz().into());
 
     // Pins.hpp of the C++ firmware: I2C_MAIN on 47/48, I2C_UMAX (the module port) on 41/40.
@@ -102,8 +108,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    // PIN_BTN = 42, high while pressed. MOTOR_BRD_INT = 20, high while events wait.
-    let button_pin = PinDriver::input(pins.gpio42, Pull::Floating)?;
+    // MOTOR_BRD_INT = 20, high while events wait.
     let events_pin = PinDriver::input(pins.gpio20, Pull::Down)?;
     let mut button = Button::new();
     let mut motor_check = MotorCheck::new();
@@ -165,6 +170,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                     "charger",
                     state.map(|state| log::info!("charger: {state:?}")),
                 );
+                // The answer arrives as an event, which exercises the interrupt line.
+                report("proximity request", base.request_proximity_state());
             }
 
             let reading = battery.read(&mut || tap.read());
@@ -214,7 +221,8 @@ fn start_expander<I: I2c>(expander: &mut Tca9555<I>) -> Result<(), I::Error> {
     Ok(())
 }
 
-/// Checks that the base board answers, and resets it so that the motors are stopped.
+/// Checks that the base board answers, resets it so that the motors are stopped, and
+/// switches its proximity scanning on.
 fn start_base_board<I: I2c>(
     base: &mut BaseBoard<I>,
 ) -> Result<(), butterbot_base_board::Error<I::Error>> {
@@ -229,6 +237,8 @@ fn start_base_board<I: I2c>(
         "base board: id {id:#04x}, charger {:?}",
         base.charging_state()?
     );
+    // With scanning on, the base board reports by itself when a proximity sensor changes.
+    base.set_proximity_scanning(true)?;
 
     Ok(())
 }

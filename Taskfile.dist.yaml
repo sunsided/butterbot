@@ -8,6 +8,8 @@ vars:
   # Transfer speed; the stock restore instructions use the same.
   BAUD: '{{ .BAUD | default "921600" }}'
   BACKUPS: backups
+  # Cargo features of the firmware, e.g. FEATURES=power-button-check.
+  FEATURES: '{{ .FEATURES | default "" }}'
 
 tasks:
   default:
@@ -58,7 +60,7 @@ tasks:
       - sh: command -v ldproxy
         msg: "ldproxy not found — cargo install ldproxy"
     cmds:
-      - cargo build {{.CLI_ARGS}}
+      - cargo build {{ if .FEATURES }}--features {{ .FEATURES }}{{ end }} {{.CLI_ARGS}}
 
   firmware:backup:
     desc: "Read the whole flash of the connected board into backups/ (NAME=butterbot)"

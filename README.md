@@ -44,7 +44,7 @@ themselves becomes Rust.
 | R | Register maps and drivers | Done |
 | 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
 | 0b | Bluetooth: GATT server and client with bonding | Done: bonds with a Linux host, bond survives a reset |
-| 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Proven on the robot; boot-time button check and base-board events open |
+| 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Done |
 | 2 | Audio out: clips, speech synthesis, effects | Open |
 | 3 | Voice in: commands and phrase matching | Open |
 | 4 | Bluetooth: controller link and phone services | Open |
@@ -84,6 +84,11 @@ task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest bac
 `firmware:flash` replaces only the app. The stock bootloader, the partition table, the speech
 and vision models and the settings stay as they are, so the robot must run stock firmware
 v1.1 before. A backup holds the Bluetooth keys of the robot: keep `backups/` out of Git.
+
+`FEATURES=power-button-check` builds in the start-up rule of the stock firmware: the robot
+switches off again unless the power button is held for a second. A reset over the serial port
+counts as a start without the button, so a robot with such a build can only be flashed while
+the button is held. Leave the feature off during development.
 
 This is unofficial firmware. Flashing it is at your own risk.
 
