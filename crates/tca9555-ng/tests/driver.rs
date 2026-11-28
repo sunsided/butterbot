@@ -2,8 +2,8 @@
 
 use core::cell::RefCell;
 use fake_bus::{FakeI2c, I2cTarget};
-use tca9555::Tca9555;
-use tca9555::registers::{Configuration1, OutputPort0};
+use tca9555_ng::Tca9555;
+use tca9555_ng::registers::{Configuration1, OutputPort0};
 
 /// A register-level model of the TCA9555.
 struct Model {

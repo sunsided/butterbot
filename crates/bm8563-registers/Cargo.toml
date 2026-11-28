@@ -1,13 +1,16 @@
 [package]
 name = "bm8563-registers"
 description = "A typed map of the BM8563 real-time clock registers"
+keywords = ["embedded-hal", "bm8563", "pcf8563", "rtc", "registers"]
+readme = "README.md"
 categories = ["embedded", "hardware-support", "no-std"]
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 
 [lints]
 workspace = true

@@ -1,13 +1,16 @@
 [package]
 name = "sc7a20-registers"
 description = "A typed map of the Silan SC7A20 accelerometer registers"
+keywords = ["embedded-hal", "sc7a20", "lis3dh", "accelerometer", "registers"]
+readme = "README.md"
 categories = ["embedded", "hardware-support", "no-std"]
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 
 [lints]
 workspace = true

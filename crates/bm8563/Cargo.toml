@@ -1,13 +1,16 @@
 [package]
 name = "bm8563"
 description = "A platform-agnostic embedded-hal driver for the BM8563 real-time clock"
+keywords = ["embedded-hal-driver", "bm8563", "pcf8563", "rtc", "i2c"]
+readme = "README.md"
 categories = ["embedded", "hardware-support", "no-std"]
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 
 [lints]
 workspace = true

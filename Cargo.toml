@@ -6,10 +6,10 @@ members = ["crates/*"]
 version = "0.1.0"
 authors = ["Markus Mayer"]
 license = "EUPL-1.2 OR MIT OR Apache-2.0"
+homepage = "https://github.com/sunsided/butterbot"
+repository = "https://github.com/sunsided/butterbot"
 edition = "2024"
 rust-version = "1.85"
-# Flip per crate once it moves to its own repository.
-publish = false
 
 [workspace.dependencies]
 bitfield-struct = "0.13.0"

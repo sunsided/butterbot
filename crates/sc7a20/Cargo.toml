@@ -1,13 +1,16 @@
 [package]
 name = "sc7a20"
 description = "A platform-agnostic embedded-hal driver for the Silan SC7A20 accelerometer"
+keywords = ["embedded-hal-driver", "sc7a20", "lis3dh", "accelerometer", "i2c"]
+readme = "README.md"
 categories = ["embedded", "hardware-support", "no-std"]
 version.workspace = true
 authors.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
 
 [lints]
 workspace = true
