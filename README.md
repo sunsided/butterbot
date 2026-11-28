@@ -44,7 +44,7 @@ themselves becomes Rust.
 | R | Register maps and drivers | Done |
 | 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
 | 0b | Bluetooth: GATT server and client with bonding | Done: bonds with a Linux host, bond survives a reset |
-| 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Open |
+| 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Proven on the robot; boot-time button check and base-board events open |
 | 2 | Audio out: clips, speech synthesis, effects | Open |
 | 3 | Voice in: commands and phrase matching | Open |
 | 4 | Bluetooth: controller link and phone services | Open |
@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```
