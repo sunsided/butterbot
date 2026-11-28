@@ -1,0 +1,20 @@
+[package]
+name = "bm8563"
+description = "A platform-agnostic embedded-hal driver for the BM8563 real-time clock"
+categories = ["embedded", "hardware-support", "no-std"]
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bm8563-registers.workspace = true
+embedded-hal.workspace = true
+
+[dev-dependencies]
+fake-bus.workspace = true
