@@ -1,0 +1,153 @@
+version: '3'
+
+vars:
+  # Serial port of the robot, e.g. `task firmware:backup NAME=butterbot PORT=/dev/ttyACM0`.
+  # Without it, espflash picks or asks.
+  PORT: '{{ .PORT | default "" }}'
+  PORT_FLAG: '{{ if .PORT }}--port {{ .PORT }}{{ end }}'
+  # Transfer speed; the stock restore instructions use the same.
+  BAUD: '{{ .BAUD | default "921600" }}'
+  BACKUPS: backups
+
+tasks:
+  default:
+    cmds:
+      - task --list --sort=none
+    silent: true
+
+  build:
+    desc: Build the chip crates for the host
+    cmds:
+      - cargo build --workspace --all-targets
+
+  test:
+    desc: Run the host tests of the chip crates
+    cmds:
+      - cargo test --workspace {{.CLI_ARGS}}
+
+  fmt:
+    desc: Format the chip crates and the firmware
+    aliases: [format]
+    cmds:
+      - cargo fmt --all
+      - cargo fmt --manifest-path firmware/Cargo.toml
+
+  lint:
+    desc: Run clippy on the chip crates, warnings are errors
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+
+  check:
+    desc: Formatting check and clippy
+    cmds:
+      - cargo fmt --all --check
+      - task: lint
+
+  ci:
+    desc: Everything that must pass on the host
+    cmds:
+      - task: check
+      - task: test
+
+  firmware:build:
+    desc: Build the firmware for the ESP32-S3 (first run downloads ESP-IDF)
+    dir: firmware
+    preconditions:
+      - sh: rustup toolchain list | grep -q '^esp'
+        msg: "esp toolchain not found — cargo install espup && espup install"
+      - sh: command -v ldproxy
+        msg: "ldproxy not found — cargo install ldproxy"
+    cmds:
+      - cargo build {{.CLI_ARGS}}
+
+  firmware:backup:
+    desc: "Read the whole flash of the connected board into backups/ (NAME=butterbot)"
+    summary: |
+      Reads the complete flash of the connected ESP board into
+        backups/<NAME>-<mac>/<timestamp>.bin
+      and writes a SHA-256 next to it. Nothing is written to the board.
+
+      NAME says what the board is. Only backups named "butterbot" unlock flashing and
+      restoring, so a dump of another board (NAME=alvik) never makes that board a target.
+
+      The image contains everything on the flash, including Wi-Fi credentials and
+      Bluetooth bonds. backups/ is gitignored; keep it that way.
+    requires:
+      vars: [NAME]
+    preconditions:
+      - sh: command -v espflash
+        msg: "espflash not found — cargo install espflash"
+      - sh: printf '%s' '{{.NAME}}' | grep -Eq '^[a-z0-9]+$'
+        msg: "NAME must be lower-case letters and digits, e.g. NAME=butterbot"
+    cmds:
+      - |
+        set -eu
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        mac=$1; size=$2
+        dir={{.BACKUPS}}/{{.NAME}}-$mac
+        file=$dir/$(date +%Y%m%d-%H%M%S).bin
+        mkdir -p "$dir"
+        echo "reading $size bytes from $mac into $file"
+        espflash read-flash {{.PORT_FLAG}} --baud {{.BAUD}} 0 "$size" "$file.part"
+        test "$(wc -c < "$file.part")" -eq "$size"
+        mv "$file.part" "$file"
+        (cd "$dir" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+        echo "backup complete: $file"
+
+  firmware:guard:
+    desc: Check that the connected board is a ButterBot with a backup
+    summary: |
+      Fails unless backups/butterbot-<mac>/ holds a complete image of the connected board.
+      Every task that writes to the flash runs this first.
+    preconditions:
+      - sh: command -v espflash
+        msg: "espflash not found — cargo install espflash"
+    cmds:
+      - |
+        set -eu
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        mac=$1
+        if ! ls {{.BACKUPS}}/butterbot-$mac/*.bin >/dev/null 2>&1; then
+          echo "refusing: no backup for board $mac in {{.BACKUPS}}/butterbot-$mac/" >&2
+          echo "if this board is the ButterBot, run: task firmware:backup NAME=butterbot" >&2
+          exit 1
+        fi
+        echo "board $mac is a backed-up ButterBot"
+
+  firmware:restore:
+    desc: Write the newest backup of the connected ButterBot back to its flash
+    prompt: "This overwrites the whole flash of the connected board. Continue?"
+    cmds:
+      - task: firmware:guard
+      - |
+        set -eu
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        mac=$1
+        file=$(ls {{.BACKUPS}}/butterbot-$mac/*.bin | sort | tail -1)
+        (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
+        echo "restoring $file"
+        espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x0 "$file"
+
+  firmware:flash:
+    desc: Build the firmware and write only its app image to the connected ButterBot
+    summary: |
+      Writes the app image to the factory partition at 0x10000 and nothing else. The stock
+      bootloader (with its power-pin hook), the partition table, the speech models, NVS and
+      the file system stay as they are; partitions.csv is the one of the stock firmware.
+
+      Refuses boards without a ButterBot backup, see firmware:guard.
+      Undo with: task firmware:restore
+    prompt: "This replaces the firmware app on the connected board. Continue?"
+    vars:
+      ELF: firmware/target/xtensa-esp32s3-espidf/debug/butterbot-firmware
+      IMAGE: firmware/target/butterbot-firmware.bin
+    cmds:
+      - task: firmware:guard
+      - task: firmware:build
+      - espflash save-image --chip esp32s3 {{.ELF}} {{.IMAGE}}
+      - espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x10000 {{.IMAGE}}
+
+  firmware:monitor:
+    desc: Show the log output of the connected board
+    cmds:
+      - espflash monitor {{.PORT_FLAG}}
