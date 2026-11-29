@@ -52,6 +52,12 @@ component_dirs = "vendor/flite"
 bindings_header = "src/flite_bindings.h"
 bindings_module = "flite"
 
+# The camera driver of the C++ firmware.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp32-camera", version = "2.1.3" }
+bindings_header = "src/camera_bindings.h"
+bindings_module = "camera"
+
 # Same rules as the host workspace, except that FFI needs `unsafe`.
 [lints.rust]
 missing_docs = "deny"
