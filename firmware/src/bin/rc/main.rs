@@ -19,7 +19,7 @@ use butterbot_base_board::{BaseBoard, Event as BaseEvent, MAX_EVENTS, MOTOR_KEEP
 use butterbot_firmware::diagnostics::free_internal_ram;
 use butterbot_firmware::link::{Channel, Event, Link};
 use butterbot_firmware::station::Station;
-use butterbot_protocol::{Action, Command, Drive, Message, Network, Rc};
+use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -100,11 +100,17 @@ impl Remote {
         }
     }
 
-    /// Ends remote control: stops the motors and leaves the network.
+    /// Ends remote control: stops the motors, leaves the network and tells the controller
+    /// that the robot is idle again. The controller waits for that before it takes input.
     fn exit(&mut self) {
         self.driving = false;
         self.set_speeds((0, 0));
         self.station.leave();
+
+        // Fails when the controller is the reason for the exit, because it is gone.
+        if let Err(error) = self.link.send(&Message::new(Action::Idle(Idle::None))) {
+            log::info!("controller not told about the end of remote control: {error}");
+        }
     }
 
     /// Takes a new joystick position.
