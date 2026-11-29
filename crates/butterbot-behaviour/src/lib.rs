@@ -1,0 +1,12 @@
+//! What the `CircuitMess` `ButterBot` does and when.
+//!
+//! The rules behind the routines of the robot, without the hardware: they take the time and
+//! what happened, and say what the robot does next. The firmware runs them on the robot;
+//! tests run them on the host.
+//!
+//! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
+//! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
+
+#![forbid(unsafe_code)]
+
+pub mod poke;
