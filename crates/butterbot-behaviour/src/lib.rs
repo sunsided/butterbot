@@ -17,6 +17,7 @@ pub mod clock;
 pub mod dice;
 pub mod gas;
 pub mod idle;
+pub mod infrared;
 pub mod light;
 pub mod lights;
 pub mod listen;
