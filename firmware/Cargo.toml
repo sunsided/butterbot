@@ -22,6 +22,7 @@ log = "0.4"
 bm8563 = { path = "../crates/bm8563" }
 butterbot-audio = { path = "../crates/butterbot-audio" }
 butterbot-base-board = { path = "../crates/butterbot-base-board" }
+butterbot-phone = { path = "../crates/butterbot-phone" }
 butterbot-protocol = { path = "../crates/butterbot-protocol" }
 butterbot-voice = { path = "../crates/butterbot-voice" }
 embedded-hal = "1.0.0"

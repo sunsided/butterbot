@@ -17,7 +17,7 @@
 
 use butterbot_base_board::{BaseBoard, Event as BaseEvent, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
 use butterbot_firmware::diagnostics::free_internal_ram;
-use butterbot_firmware::link::{Event, Link};
+use butterbot_firmware::link::{Channel, Event, Link};
 use butterbot_firmware::station::Station;
 use butterbot_protocol::{Action, Command, Drive, Message, Network, Rc};
 use esp_idf_svc::bt::BtDriver;
@@ -62,14 +62,16 @@ struct Remote {
 
 impl Remote {
     /// Reacts to an event of the link.
-    fn handle(&mut self, event: Event) {
+    fn handle(&mut self, event: &Event) {
         match event {
-            Event::Command(Command::EnterRc(network)) => self.enter(&network),
-            Event::Command(Command::ExitRc) | Event::Disconnected => {
+            Event::Command(Command::EnterRc(network)) => self.enter(network),
+            Event::Command(Command::ExitRc) | Event::Disconnected(Channel::Controller) => {
                 log::info!("{event:?}");
                 self.exit();
             }
-            Event::Command(Command::Drive(drive)) if self.driving => self.drive(drive),
+            Event::Command(Command::Drive(drive)) if self.driving => self.drive(*drive),
+            // What the phone sends is private and none of this binary's business.
+            Event::PhoneData(_) => {}
             _ => log::info!("{event:?}"),
         }
     }
@@ -202,7 +204,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     loop {
         match events.recv_timeout(KEEP_ALIVE) {
-            Ok(event) => remote.handle(event),
+            Ok(event) => remote.handle(&event),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
