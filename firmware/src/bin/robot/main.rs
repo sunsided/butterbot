@@ -1,9 +1,10 @@
-//! Phase 6, first step: everything at once.
+//! Phase 6: the robot as a whole, as far as it is ported.
 //!
-//! Starts every part of the robot that the behaviour needs, in one program, and does nothing
-//! with them: the robot does not move, speak by itself, or change what is stored. The point
-//! is to see whether memory and stacks hold when all parts run together.
+//! Starts every part of the robot that the behaviour needs, in one program. So far the
+//! robot answers one thing: a poke from the controller, with a complaint. It does not move,
+//! speak by itself, or change what is stored.
 
+use butterbot_behaviour::poke::Pokes;
 use butterbot_firmware::audio::{Audio, Sound};
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
@@ -13,6 +14,8 @@ use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
 use butterbot_firmware::station::Station;
 use butterbot_firmware::voice::Listener;
 use butterbot_firmware::voice::microphones::Microphones;
+use butterbot_phrases::{Picker, RANDOM_MAX};
+use butterbot_protocol::{Action, Command, Idle, Message};
 use butterbot_voice::activations::ACTIVATIONS;
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::bt::BtDriver;
@@ -29,7 +32,7 @@ use std::error::Error;
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tca9555_ng::Tca9555;
 
 /// Speed of the main I²C bus.
@@ -43,6 +46,82 @@ const LISTEN_STACK_BYTES: usize = 8 * 1024;
 
 /// Time between two reports of the memory.
 const REPORT_EVERY: Duration = Duration::from_secs(10);
+
+/// Longest time the robot waits for its own speech to end.
+const SPEECH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What the routines of the robot work with.
+struct Robot {
+    /// The link to the controller.
+    link: Arc<Link>,
+    /// The speaker.
+    audio: Audio,
+    /// Chooses the wordings of what the robot says.
+    picker: Picker,
+    /// The pokes in a row.
+    pokes: Pokes,
+    /// When the robot started.
+    started: Instant,
+}
+
+impl Robot {
+    /// Tells the controller something. A controller that is not there misses it.
+    fn tell(&self, message: &Message) {
+        if let Err(error) = self.link.send(message) {
+            log::info!("controller not told {:?}: {error}", message.action);
+        }
+    }
+
+    /// Answers a poke: tells the controller how annoyed the robot is and says so.
+    fn poke(&mut self) {
+        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let level = self.pokes.poke(now);
+        let phrase = level.phrase();
+
+        // SAFETY: the call has no preconditions.
+        let random = unsafe { sys::esp_random() } & RANDOM_MAX;
+
+        let Some(wording) = self.picker.pick(phrase, random) else {
+            return;
+        };
+
+        log::info!("poke: {level:?}, wording {wording}");
+
+        self.tell(&Message {
+            action: Action::Idle(Idle::Poke),
+            payload: level
+                .message(u8::try_from(wording).unwrap_or(u8::MAX))
+                .to_vec(),
+        });
+
+        self.audio
+            .play([Sound::Speech(phrase.outputs()[wording].spoken.into())]);
+
+        if !self.audio.wait_end(SPEECH_TIMEOUT) {
+            log::warn!("speech did not end in time");
+        }
+    }
+
+    /// Handles what came over the link. Returns whether a routine ran, which blocks for
+    /// seconds.
+    fn handle(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Command(Command::Poke) => {
+                self.poke();
+                true
+            }
+            // Never the bytes of the phone: they can carry the text of notifications.
+            Event::PhoneData(bytes) => {
+                log::info!("link: {} bytes from the phone", bytes.len());
+                false
+            }
+            other => {
+                log::info!("link: {other:?}");
+                false
+            }
+        }
+    }
+}
 
 /// Logs the free memory after a part has started.
 fn report(part: &str) {
@@ -140,19 +219,37 @@ fn main() -> Result<(), Box<dyn Error>> {
     // the partition holds the bonds and settings of the stock firmware.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
     let driver = Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?);
-    let (_link, events) = Link::start(driver)?;
+    let (link, events) = Link::start(driver)?;
     report("Bluetooth");
 
     let _station = Station::new(wifi_modem, EspSystemEventLoop::take()?)?;
     report("Wi-Fi");
 
-    audio.play([Sound::Speech("Ready.".into())]);
+    let mut robot = Robot {
+        link,
+        audio,
+        picker: Picker::new(),
+        pokes: Pokes::new(),
+        started: Instant::now(),
+    };
 
     loop {
         match events.recv_timeout(REPORT_EVERY) {
-            // Never the bytes of the phone: they can carry the text of notifications.
-            Ok(Event::PhoneData(bytes)) => log::info!("link: {} bytes from the phone", bytes.len()),
-            Ok(event) => log::info!("link: {event:?}"),
+            Ok(event) => {
+                if robot.handle(&event) {
+                    // Pokes that came while the robot spoke are stale, as in the C++
+                    // firmware; everything else still counts.
+                    let waiting: Vec<Event> = events.try_iter().collect();
+
+                    for event in &waiting {
+                        if !matches!(event, Event::Command(Command::Poke)) {
+                            robot.handle(event);
+                        }
+                    }
+
+                    robot.tell(&Message::new(Action::Idle(Idle::None)));
+                }
+            }
             Err(RecvTimeoutError::Timeout) => report("a while"),
             Err(RecvTimeoutError::Disconnected) => break,
         }
