@@ -57,16 +57,21 @@ pub struct ModuleLights {
 }
 
 impl ModuleLights {
-    /// Starts the thread of the lights. The pin stays an input until the LED module is
+    /// Starts the thread of the lights, which begin as `lights`. The pin stays an input until the LED module is
     /// plugged in. The arguments make sure nothing else uses the pin, the timer and the
     /// channel.
     ///
     /// # Errors
     ///
     /// Fails if the thread cannot be created.
-    pub fn start(_pin: Gpio39, _timer: TIMER1, _channel: CHANNEL1) -> io::Result<Self> {
+    pub fn start(
+        lights: Lights,
+        _pin: Gpio39,
+        _timer: TIMER1,
+        _channel: CHANNEL1,
+    ) -> io::Result<Self> {
         let shared = Arc::new(Mutex::new(Shared {
-            lights: Lights::new(),
+            lights,
             changed: Instant::now(),
             plugged: false,
         }));
@@ -87,6 +92,14 @@ impl ModuleLights {
 
         shared.plugged = plugged;
         shared.lights.turn_off();
+    }
+
+    /// The times from flash to flash of the strobe and from breath to breath, in seconds.
+    #[must_use]
+    pub fn periods(&self) -> (f32, f32) {
+        let shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+
+        shared.lights.periods()
     }
 
     /// Changes the lights, for example with [`Lights::turn_on`], and returns what the

@@ -1,19 +1,19 @@
 //! What the robot does on its own, after `IdleState` and `ObserveRoutine` of the C++
 //! firmware.
 
-use butterbot_behaviour::idle::{Activity, Routine, observation};
+use butterbot_behaviour::idle::{Routine, observation, pause_ms};
 use butterbot_phrases::Phrase;
+use butterbot_protocol::ActivityMode;
 use butterbot_vision::object::Class;
 
 #[test]
 fn the_pause_depends_on_the_activity() {
-    assert_eq!(Activity::Off.pause_ms(5), None);
-    assert_eq!(Activity::Active.pause_ms(0), Some(60_000));
-    assert_eq!(Activity::Active.pause_ms(239_999), Some(299_999));
-    assert_eq!(Activity::Active.pause_ms(240_000), Some(60_000));
-    assert_eq!(Activity::Chill.pause_ms(1), Some(300_001));
-    assert_eq!(Activity::Hyper.pause_ms(44_999), Some(59_999));
-    assert_eq!(Activity::default(), Activity::Active);
+    assert_eq!(pause_ms(ActivityMode::Off, 5), None);
+    assert_eq!(pause_ms(ActivityMode::Active, 0), Some(60_000));
+    assert_eq!(pause_ms(ActivityMode::Active, 239_999), Some(299_999));
+    assert_eq!(pause_ms(ActivityMode::Active, 240_000), Some(60_000));
+    assert_eq!(pause_ms(ActivityMode::Chill, 1), Some(300_001));
+    assert_eq!(pause_ms(ActivityMode::Hyper, 44_999), Some(59_999));
 }
 
 #[test]

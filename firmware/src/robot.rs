@@ -31,7 +31,9 @@ use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::module_lights::ModuleLights;
 use crate::modules::{self, SharedModuleBus};
+use crate::motion::BottomSensor;
 use crate::objects;
+use crate::settings::Store;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
@@ -40,14 +42,17 @@ use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
-use butterbot_behaviour::idle::{self, Activity};
+use butterbot_behaviour::idle;
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
 use butterbot_behaviour::motion::Motion;
 use butterbot_behaviour::poke::Pokes;
+use butterbot_behaviour::settings;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
-use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
+use butterbot_protocol::{
+    Action, ActivityMode, Command, Drive, Idle, Message, Network, Rc, Scenario, Settings,
+};
 use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
 use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
@@ -326,6 +331,10 @@ pub struct Parts {
     pub modules: Receiver<modules::Event>,
     /// What happens to the robot off the ground.
     pub motions: Receiver<Motion>,
+    /// How the sensor under the robot is used; shared with the thread behind `motions`.
+    pub bottom_sensor: BottomSensor,
+    /// The stored settings.
+    pub settings: Store,
     /// The lights of the LED module.
     pub module_lights: ModuleLights,
     /// The I²C bus of the module connector.
@@ -360,8 +369,10 @@ pub struct Robot {
     modules: Receiver<modules::Event>,
     /// What happens to the robot off the ground.
     motions: Receiver<Motion>,
-    /// How often the robot does something on its own.
-    activity: Activity,
+    /// How the sensor under the robot is used; shared with the thread behind `motions`.
+    bottom_sensor: BottomSensor,
+    /// The stored settings.
+    settings: Store,
     /// When the robot next does something on its own, if ever.
     next_routine: Option<Instant>,
     /// The lights of the LED module.
@@ -370,8 +381,6 @@ pub struct Robot {
     module_bus: SharedModuleBus,
     /// The module that is plugged in, if it is one the robot knows.
     plugged: Option<module::Kind>,
-    /// The scale in which the robot tells the temperature.
-    scale: Scale,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -421,12 +430,12 @@ impl Robot {
             clock: parts.clock,
             modules: parts.modules,
             motions: parts.motions,
-            activity: Activity::default(),
+            bottom_sensor: parts.bottom_sensor,
+            settings: parts.settings,
             next_routine: None,
             module_lights: parts.module_lights,
             module_bus: parts.module_bus,
             plugged: None,
-            scale: Scale::default(),
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -579,6 +588,7 @@ impl Robot {
                 self.call_off();
             }
             (State::Idle | State::Driving, Event::Command(Command::ShutUp)) => self.toggle_mute(),
+            (_, Event::Command(Command::Settings(wanted))) => self.on_settings(*wanted),
             (State::Driving, Event::Command(Command::RcSound)) => self.rc_sound(),
             (State::Idle | State::Listening, Event::Command(Command::EnterRc(network))) => {
                 self.start_driving(network);
@@ -942,7 +952,7 @@ impl Robot {
             return;
         };
 
-        let scale = self.scale;
+        let scale = self.settings.get().scale;
         let text = reading.map_or_else(
             || text.to_owned(),
             |reading| {
@@ -979,9 +989,7 @@ impl Robot {
     /// Switches the scale in which the robot tells the temperature, says so and tells
     /// the controller as `scenario`.
     fn set_scale(&mut self, scenario: Scenario, scale: Scale) {
-        // shortcut: the scale is not stored, so the robot starts with Celsius after a
-        // restart; store it with the settings.
-        self.scale = scale;
+        self.settings.update(|settings| settings.scale = scale);
 
         if let Some((number, text)) = self.wording(scale.phrase()) {
             self.tell(Action::Scenario(scenario), &scale.message(number));
@@ -992,9 +1000,8 @@ impl Robot {
     /// Sets the time at which the robot next does something on its own.
     fn schedule_routine(&mut self) {
         // shortcut: the pause starts over whenever the robot becomes idle, and is always
-        // random; the C++ firmware uses the shortest pause after a command. Also, the
-        // activity is not a setting yet.
-        let pause = self.activity.pause_ms(random());
+        // random; the C++ firmware uses the shortest pause after a command.
+        let pause = idle::pause_ms(self.settings.get().activity, random());
 
         self.next_routine = pause.map(|pause| Instant::now() + Duration::from_millis(pause.into()));
     }
@@ -1041,6 +1048,91 @@ impl Robot {
         self.play([Sound::Speech(text.into())]);
     }
 
+    /// Takes the settings the controller sent: stores them, and says what changed if
+    /// the robot has nothing else to do.
+    fn on_settings(&mut self, wanted: Settings) {
+        let before = self.settings.get();
+        let front_changed = before.front_sensor != wanted.front_sensor;
+        let bottom_changed = before.bottom_sensor != wanted.bottom_sensor;
+        let activity_changed = before.activity != wanted.activity;
+
+        if !(front_changed || bottom_changed || activity_changed) {
+            return;
+        }
+
+        self.settings.update(|settings| {
+            settings.front_sensor = wanted.front_sensor;
+            settings.bottom_sensor = wanted.bottom_sensor;
+            settings.activity = wanted.activity;
+        });
+        self.bottom_sensor.set(wanted.bottom_sensor);
+
+        if front_changed || bottom_changed {
+            self.base.request_proximity();
+        }
+
+        if self.state != State::Idle {
+            return;
+        }
+
+        let changes = [
+            (
+                front_changed,
+                settings::front_sensor_phrase(wanted.front_sensor),
+            ),
+            (
+                bottom_changed,
+                settings::bottom_sensor_phrase(wanted.bottom_sensor),
+            ),
+            (activity_changed, settings::activity_phrase(wanted.activity)),
+        ];
+
+        for (_, phrase) in changes.into_iter().filter(|(changed, _)| *changed) {
+            self.say_setting(Action::Idle(Idle::SettingsChange), phrase);
+        }
+
+        self.become_idle();
+    }
+
+    /// Says `phrase` about a setting and tells the controller as `action`.
+    fn say_setting(&mut self, action: Action, phrase: Phrase) {
+        if let Some((number, text)) = self.wording(phrase) {
+            self.tell(action, &settings::change_message(phrase, number));
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Sets how much the robot does on its own, by voice: to `known` if the command
+    /// named it, else to what the user answers when asked.
+    fn set_activity(&mut self, known: Option<ActivityMode>) {
+        let action = Action::Scenario(Scenario::SettingsActivity);
+        let activity = known.or_else(|| {
+            self.say_setting(action, Phrase::SettingsAskActivity);
+            self.hear_one_of(
+                &settings::ACTIVITIES,
+                Phrase::ListeningTimeout,
+                Phrase::ListeningTimeout,
+            )
+        });
+
+        let Some(activity) = activity else {
+            return;
+        };
+
+        self.settings
+            .update(|settings| settings.activity = activity);
+
+        let stored = self.settings.get();
+        let sync = Settings {
+            front_sensor: stored.front_sensor,
+            bottom_sensor: stored.bottom_sensor,
+            activity: stored.activity,
+        };
+
+        self.tell(Action::Idle(Idle::SettingsSync), &sync.encode());
+        self.say_setting(action, settings::activity_phrase(activity));
+    }
+
     /// Complains about what happened to the robot, and tells the controller.
     fn moved(&mut self, motion: Motion) {
         let action = match motion {
@@ -1058,14 +1150,18 @@ impl Robot {
     /// Changes the lights of the LED module, says what happened and tells the controller
     /// as `scenario`. Without the LED module the robot says that it is missing.
     fn lights(&mut self, scenario: Scenario, change: impl FnOnce(&mut Lights) -> Phrase) {
-        // shortcut: the speed of strobe and breathing is not stored, so it starts over
-        // after a restart; store it with the settings.
         let missing = self.plugged != Some(module::Kind::Led);
         let phrase = if missing {
             Phrase::LEDModuleMissingPhrases
         } else {
             self.module_lights.change(change)
         };
+        let (strobe, breathe) = self.module_lights.periods();
+
+        self.settings.update(|settings| {
+            settings.strobe_period_s = strobe;
+            settings.breathe_period_s = breathe;
+        });
 
         self.say_lights(scenario, phrase, missing);
     }
@@ -1302,6 +1398,9 @@ impl Robot {
             Scenario::FaceDetect if detail == 0 => return self.face(FaceSearch::Recognize),
             Scenario::FaceDetect if detail == 1 => return self.face(FaceSearch::Learn),
             Scenario::FaceDetectForget => return self.forget_face(),
+            Scenario::SettingsActivity => {
+                return self.set_activity(settings::activity_of_detail(detail));
+            }
             Scenario::TempHumModule => return self.climate(),
             Scenario::TempHumScaleCelsius => return self.set_scale(scenario, Scale::Celsius),
             Scenario::TempHumScaleFahrenheit => {

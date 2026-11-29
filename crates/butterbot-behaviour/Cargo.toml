@@ -14,5 +14,6 @@ workspace = true
 
 [dependencies]
 butterbot-phrases = { path = "../butterbot-phrases" }
+butterbot-protocol = { path = "../butterbot-protocol" }
 butterbot-vision = { path = "../butterbot-vision" }
 butterbot-voice = { path = "../butterbot-voice" }

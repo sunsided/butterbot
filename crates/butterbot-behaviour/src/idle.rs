@@ -3,36 +3,21 @@
 //! `IdleState` and `ObserveRoutine` of the C++ firmware.
 
 use butterbot_phrases::Phrase;
+use butterbot_protocol::ActivityMode;
 use butterbot_vision::object::Class;
 
-/// How often the robot does something on its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Activity {
-    /// Never.
-    Off,
-    /// Every 5 to 10 minutes.
-    Chill,
-    /// Every 1 to 5 minutes; what the robot starts with.
-    #[default]
-    Active,
-    /// Every 15 to 60 seconds.
-    Hyper,
-}
+/// The pause before the robot next does something on its own, in milliseconds, for a
+/// random number. `None` if it never does.
+#[must_use]
+pub fn pause_ms(activity: ActivityMode, random: u32) -> Option<u32> {
+    let (shortest, longest) = match activity {
+        ActivityMode::Off => return None,
+        ActivityMode::Chill => (300_000, 600_000),
+        ActivityMode::Active => (60_000, 300_000),
+        ActivityMode::Hyper => (15_000, 60_000),
+    };
 
-impl Activity {
-    /// The pause before the robot next does something on its own, in milliseconds, for a
-    /// random number. `None` if it never does.
-    #[must_use]
-    pub fn pause_ms(self, random: u32) -> Option<u32> {
-        let (shortest, longest) = match self {
-            Self::Off => return None,
-            Self::Chill => (300_000, 600_000),
-            Self::Active => (60_000, 300_000),
-            Self::Hyper => (15_000, 60_000),
-        };
-
-        Some(shortest + random % (longest - shortest))
-    }
+    Some(shortest + random % (longest - shortest))
 }
 
 /// Something the robot does on its own.

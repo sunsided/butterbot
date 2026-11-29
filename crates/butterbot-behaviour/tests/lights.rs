@@ -103,3 +103,16 @@ fn each_pattern_keeps_its_own_speed() {
 
     assert!(close(lights.brightness(1_000.0), 0.1));
 }
+
+#[test]
+fn stored_speeds_are_kept_within_the_limits() {
+    let mut lights = Lights::with_periods(0.2, 4.0);
+
+    assert_eq!(lights.periods(), (0.2, 4.0));
+    assert!(close(lights.brightness(0.0), 0.0));
+
+    lights.strobe();
+
+    assert!(close(lights.brightness(200.0), 0.1));
+    assert_eq!(Lights::with_periods(0.0, 99.0).periods(), (0.1, 8.0));
+}

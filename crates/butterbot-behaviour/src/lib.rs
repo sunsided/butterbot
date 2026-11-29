@@ -20,3 +20,4 @@ pub mod listen;
 pub mod module;
 pub mod motion;
 pub mod poke;
+pub mod settings;

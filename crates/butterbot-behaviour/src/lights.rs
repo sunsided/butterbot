@@ -58,6 +58,30 @@ impl Lights {
         }
     }
 
+    /// Lights that are off, with the given times from flash to flash of the strobe and
+    /// from breath to breath, in seconds. Times beyond the limits become the limits.
+    #[must_use]
+    pub fn with_periods(strobe_s: f32, breathe_s: f32) -> Self {
+        let within = |seconds: f32, (fastest, slowest): (f32, f32)| {
+            (seconds * 1_000.0).max(fastest).min(slowest)
+        };
+
+        Self {
+            pattern: Pattern::Off,
+            strobe_period_ms: within(strobe_s, STROBE_PERIODS_MS),
+            breathe_period_ms: within(breathe_s, BREATHE_PERIODS_MS),
+        }
+    }
+
+    /// The times from flash to flash of the strobe and from breath to breath, in seconds.
+    #[must_use]
+    pub fn periods(&self) -> (f32, f32) {
+        (
+            self.strobe_period_ms / 1_000.0,
+            self.breathe_period_ms / 1_000.0,
+        )
+    }
+
     /// The period of the pattern that shows and its limits (fastest, slowest), if the
     /// pattern has a speed.
     fn speed(&mut self) -> Option<(&mut f32, (f32, f32))> {

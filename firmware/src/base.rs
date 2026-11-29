@@ -167,6 +167,19 @@ impl Base {
         }
     }
 
+    /// Asks the base board what its distance sensors see; it answers with a report.
+    pub fn request_proximity(&self) {
+        let mut board = self
+            .shared
+            .board
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        if let Err(error) = board.request_proximity_state() {
+            log::warn!("cannot ask the distance sensors: {error:?}");
+        }
+    }
+
     /// Makes the base board take what its distance sensors see now as the normal state:
     /// stops the watching, and starts it again.
     pub fn rebaseline_proximity(&self) {

@@ -6,8 +6,11 @@ use crate::base::{Base, BusDevice};
 use crate::threads::with_external_stacks;
 use butterbot_base_board::{Event, ProximitySensor, ProximityState};
 use butterbot_behaviour::motion::{Lifted, Motion};
+use butterbot_protocol::BottomSensorMode;
 use sc7a20::{FIFO_DEPTH, Sample, Sc7a20};
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,6 +24,45 @@ const BATCH_EVERY: Duration = Duration::from_millis(320);
 /// Stack of the thread, in bytes.
 const STACK_BYTES: usize = 6 * 1024;
 
+/// How the sensor under the robot is used; the robot changes it with the settings.
+#[derive(Clone)]
+pub struct BottomSensor(Arc<AtomicU8>);
+
+impl BottomSensor {
+    /// The use of the sensor, to begin with.
+    #[must_use]
+    pub fn new(mode: BottomSensorMode) -> Self {
+        Self(Arc::new(AtomicU8::new(mode as u8)))
+    }
+
+    /// Changes the use of the sensor.
+    pub fn set(&self, mode: BottomSensorMode) {
+        self.0.store(mode as u8, Ordering::Relaxed);
+    }
+
+    /// The use of the sensor.
+    fn get(&self) -> BottomSensorMode {
+        BottomSensorMode::from_wire(self.0.load(Ordering::Relaxed).into())
+            .unwrap_or(BottomSensorMode::Reduced)
+    }
+}
+
+/// What the thread needs of the hardware.
+///
+/// One value instead of four arguments on purpose: with four, the last one arrived as
+/// garbage on the robot (Rust `esp` toolchain 1.97 for Xtensa; it was the first argument
+/// passed on the stack instead of in a register).
+pub struct Sensors {
+    /// The base, for its distance sensors.
+    pub base: Base,
+    /// What the base board reports.
+    pub base_events: Receiver<Event>,
+    /// The accelerometer.
+    pub accelerometer: Sc7a20<BusDevice>,
+    /// How the sensor under the robot is used.
+    pub bottom_sensor: BottomSensor,
+}
+
 /// What the thread works with.
 struct Watch {
     /// The base, for its distance sensors.
@@ -33,6 +75,8 @@ struct Watch {
     motions: Sender<Motion>,
     /// Whether the sensor under the robot sees no ground.
     lifted: bool,
+    /// How the sensor under the robot is used.
+    bottom_sensor: BottomSensor,
 }
 
 /// Starts the thread. It takes everything the base board reports; reports other than
@@ -41,18 +85,15 @@ struct Watch {
 /// # Errors
 ///
 /// Fails if the thread cannot be created.
-pub fn watch(
-    base: Base,
-    base_events: Receiver<Event>,
-    accelerometer: Sc7a20<BusDevice>,
-) -> io::Result<Receiver<Motion>> {
+pub fn watch(sensors: Sensors) -> io::Result<Receiver<Motion>> {
     let (motions, receiver) = channel();
     let mut watch = Watch {
-        base,
-        base_events,
-        accelerometer,
+        base: sensors.base,
+        base_events: sensors.base_events,
+        accelerometer: sensors.accelerometer,
         motions,
         lifted: false,
+        bottom_sensor: sensors.bottom_sensor,
     };
     let builder = thread::Builder::new()
         .name("motion".into())
@@ -96,6 +137,11 @@ impl Watch {
                 _ => {}
             }
         }
+
+        // With the sensor switched off, the robot always counts as on the ground.
+        if self.bottom_sensor.get() == BottomSensorMode::Off {
+            self.lifted = false;
+        }
     }
 
     /// Follows the robot while it is off the ground. Returns `false` if nobody listens
@@ -109,7 +155,8 @@ impl Watch {
 
         log::info!("off the ground");
 
-        let mut lifted = Lifted::new(millis_since(started), false);
+        let trusted = self.bottom_sensor.get() == BottomSensorMode::On;
+        let mut lifted = Lifted::new(millis_since(started), trusted);
         let mut samples = [Sample::default(); FIFO_DEPTH];
         let mut listening = true;
 

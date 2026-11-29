@@ -5,6 +5,7 @@
 //! speak by itself or change what is stored.
 
 use bm8563::{Bm8563, DateTime};
+use butterbot_behaviour::lights::Lights;
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
@@ -13,8 +14,9 @@ use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
 use butterbot_firmware::module_lights::ModuleLights;
 use butterbot_firmware::modules::{self, Connector};
-use butterbot_firmware::motion;
+use butterbot_firmware::motion::{self, BottomSensor, Sensors};
 use butterbot_firmware::robot::{Parts, Robot};
+use butterbot_firmware::settings::Store;
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
 use butterbot_firmware::threads::with_external_stacks;
 use butterbot_firmware::voice::microphones::Microphones;
@@ -135,6 +137,25 @@ fn set_clock_once(clock: &mut Bm8563<MutexDevice<'static, I2cDriver<'static>>>) 
     }
 }
 
+/// Starts a thread that reports the free memory every [`REPORT_EVERY`]. A thread of its
+/// own, because the behaviour blocks while the robot speaks.
+fn report_regularly() -> std::io::Result<()> {
+    let reporter = thread::Builder::new()
+        .name("report".into())
+        .stack_size(REPORT_STACK_BYTES);
+
+    with_external_stacks(|| {
+        reporter.spawn(|| {
+            loop {
+                thread::sleep(REPORT_EVERY);
+                report("a while");
+            }
+        })
+    })?;
+
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -207,23 +228,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Never `take()`: it erases the partition when it is full or has a newer format, and
     // the partition holds the bonds and settings of the stock firmware.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
+    let settings = Store::open(nvs.clone())?;
+    let stored = settings.get();
+    let bottom_sensor = BottomSensor::new(stored.bottom_sensor);
     let driver = Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?);
     let (link, events) = Link::start(driver)?;
     report("Bluetooth");
 
-    // Reported by a thread of its own, because the behaviour blocks while the robot speaks.
-    let reporter = thread::Builder::new()
-        .name("report".into())
-        .stack_size(REPORT_STACK_BYTES);
-
-    with_external_stacks(|| {
-        reporter.spawn(move || {
-            loop {
-                thread::sleep(REPORT_EVERY);
-                report("a while");
-            }
-        })
-    })?;
+    report_regularly()?;
 
     let mut accelerometer = Sc7a20::new(MutexDevice::new(bus));
 
@@ -231,7 +243,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .init(&mut FreeRtos)
         .map_err(|error| format!("accelerometer: {error:?}"))?;
 
-    let motions = motion::watch(base.clone(), base_events, accelerometer)?;
+    let motions = motion::watch(Sensors {
+        base: base.clone(),
+        base_events,
+        accelerometer,
+        bottom_sensor: bottom_sensor.clone(),
+    })?;
     let parts = Parts {
         link,
         events,
@@ -240,8 +257,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         clock,
         modules,
         motions,
+        bottom_sensor,
+        settings,
         module_bus,
         module_lights: ModuleLights::start(
+            Lights::with_periods(stored.strobe_period_s, stored.breathe_period_s),
             pins.gpio39,
             peripherals.ledc.timer1,
             peripherals.ledc.channel1,

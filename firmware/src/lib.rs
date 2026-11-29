@@ -13,6 +13,7 @@ pub mod modules;
 pub mod motion;
 pub mod objects;
 pub mod robot;
+pub mod settings;
 pub mod speaker;
 pub mod speech;
 pub mod station;

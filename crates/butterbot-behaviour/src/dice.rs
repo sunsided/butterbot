@@ -4,7 +4,7 @@
 use butterbot_voice::fuzzy::Phrase;
 
 /// The distance below which a word is accepted, unless the word has its own.
-const THRESHOLD: f32 = 0.2;
+pub const THRESHOLD: f32 = 0.2;
 
 /// A word of [`COUNTS`] or [`KINDS`]: what to say, and how the recognizer knows it.
 #[derive(Debug, Clone, Copy)]
@@ -18,7 +18,8 @@ pub struct Word<T> {
 }
 
 /// Shorthand for a row of [`COUNTS`] and [`KINDS`].
-const fn word<T>(
+#[must_use]
+pub const fn word<T>(
     text: &'static str,
     phonemes: &'static str,
     core: &'static str,
