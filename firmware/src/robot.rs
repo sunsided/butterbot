@@ -101,6 +101,15 @@ fn scale(speed: i8) -> i8 {
     i8::try_from(scaled).unwrap_or(0)
 }
 
+/// How long the robot waits for a question to start.
+const SPEECH_START: Duration = Duration::from_secs(4);
+
+/// The longest question the robot listens to.
+const SPEECH_LONGEST: Duration = Duration::from_secs(30);
+
+/// The pause between asking for a question and listening for it.
+const QUESTION_PAUSE: Duration = Duration::from_millis(800);
+
 /// Stack of the thread that listens for voice commands, in bytes.
 const VOICE_STACK_BYTES: usize = 8 * 1024;
 
@@ -112,12 +121,28 @@ fn random() -> u32 {
     number & RANDOM_MAX
 }
 
+/// What the behaviour asks of the voice thread.
+enum Request {
+    /// Listen for one voice command.
+    Command,
+    /// Wait for somebody to say something, whatever it is.
+    Speech,
+}
+
+/// What the voice thread answers.
+enum Answer {
+    /// What it heard when it listened for a command.
+    Command(Heard),
+    /// Whether somebody said something.
+    Speech(bool),
+}
+
 /// The thread that listens for voice commands, seen from the behaviour.
 struct Voice {
-    /// Asks the thread to listen for one command.
-    requests: Sender<()>,
+    /// Asks the thread to listen.
+    requests: Sender<Request>,
     /// What the thread heard, one answer per request.
-    heard: Receiver<Heard>,
+    heard: Receiver<Answer>,
     /// Whether a request is out and its answer has not come yet.
     busy: bool,
 }
@@ -126,7 +151,7 @@ impl Voice {
     /// Starts the thread. It loads the speech models and the commands, which takes a few
     /// seconds, and then serves requests.
     fn start(microphones: Microphones<'static>) -> io::Result<Self> {
-        let (requests, wanted) = channel::<()>();
+        let (requests, wanted) = channel::<Request>();
         let (answers, heard) = channel();
 
         let builder = thread::Builder::new()
@@ -152,8 +177,15 @@ impl Voice {
 
             log::info!("voice commands ready");
 
-            while wanted.recv().is_ok() {
-                if answers.send(listener.listen()).is_err() {
+            while let Ok(request) = wanted.recv() {
+                let answer = match request {
+                    Request::Command => Answer::Command(listener.listen()),
+                    Request::Speech => {
+                        Answer::Speech(listener.hear_speech(SPEECH_START, SPEECH_LONGEST))
+                    }
+                };
+
+                if answers.send(answer).is_err() {
                     break;
                 }
             }
@@ -304,9 +336,12 @@ impl Robot {
                 }
             }
 
-            if let Ok(heard) = self.voice.heard.try_recv() {
+            if let Ok(answer) = self.voice.heard.try_recv() {
                 self.voice.busy = false;
-                self.on_heard(&heard);
+
+                if let Answer::Command(heard) = answer {
+                    self.on_heard(&heard);
+                }
             }
 
             if let Some(action) = self.button.update(self.button_pin.is_high(), self.now_ms()) {
@@ -577,7 +612,7 @@ impl Robot {
             log::warn!("the intro did not end in time");
         }
 
-        if self.voice.requests.send(()).is_ok() {
+        if self.voice.requests.send(Request::Command).is_ok() {
             log::info!("listening");
             self.light.set_listening(true);
             self.voice.busy = true;
@@ -633,9 +668,54 @@ impl Robot {
         self.become_idle();
     }
 
+    /// Waits until somebody said something, and returns whether somebody did. Listening
+    /// that still runs from before ends first.
+    fn hear_speech(&mut self) -> bool {
+        if self.voice.busy {
+            self.voice.busy = self.voice.heard.recv().is_err();
+        }
+
+        if self.voice.requests.send(Request::Speech).is_err() {
+            return false;
+        }
+
+        self.light.set_listening(true);
+        let said = matches!(self.voice.heard.recv(), Ok(Answer::Speech(true)));
+        self.light.set_listening(false);
+
+        said
+    }
+
+    /// Answers a question like a magic eight ball: asks for the question, waits until it
+    /// is asked, and answers something. What was asked plays no role.
+    fn eight_ball(&mut self) {
+        /// The message to the controller: the phase, and the wording of the answer.
+        fn message(phase: u8, wording: u8) -> [u8; 2] {
+            [phase, wording]
+        }
+
+        self.tell(Action::Scenario(Scenario::EightBall), &message(0, 0));
+        self.say(Phrase::EightBallListening);
+        thread::sleep(QUESTION_PAUSE);
+
+        if !self.hear_speech() {
+            log::info!("eight ball: no question");
+            self.say(Phrase::EightBallNoQuestion);
+            return;
+        }
+
+        if let Some((number, text)) = self.wording(Phrase::EightBall) {
+            log::info!("eight ball: wording {number}");
+
+            self.tell(Action::Scenario(Scenario::EightBall), &message(2, number));
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
     /// Runs the routine of a scenario, to its end.
     fn scenario(&mut self, scenario: Scenario, detail: u8) {
         let phrase = match scenario {
+            Scenario::EightBall => return self.eight_ball(),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,
             Scenario::PassTheButter => Phrase::PassTheButter,

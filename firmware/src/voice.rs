@@ -9,13 +9,14 @@ pub mod microphones;
 pub mod recognizer;
 
 use crate::threads::with_external_stacks;
-use afe::Afe;
+use afe::{Afe, VoiceActivity};
 use butterbot_voice::ABORT_PHRASES;
 use butterbot_voice::fuzzy::{Phrase, best_match};
 use microphones::Microphones;
 use recognizer::{Outcome, Recognizer};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 /// Stack of the thread that feeds the microphones to the front end.
 const FEED_STACK_BYTES: usize = 8 * 1024;
@@ -134,32 +135,81 @@ impl<'d> Listener<'d> {
             phrases,
         } = self;
         let afe: &Afe = afe;
-        let stop = AtomicBool::new(false);
 
         afe.reset();
         recognizer.restart();
 
-        std::thread::scope(|scope| {
-            let builder = std::thread::Builder::new()
-                .name("afe-feed".into())
-                .stack_size(FEED_STACK_BYTES);
-            let feeder = with_external_stacks(|| {
-                builder.spawn_scoped(scope, || feed(microphones, afe, &stop))
-            });
-
-            let heard = match feeder {
-                Ok(_) => recognize(afe, recognizer, phrases),
-                Err(error) => {
-                    log::error!("cannot start the microphone thread: {error}");
-                    Heard::Nothing(String::new())
-                }
-            };
-
-            stop.store(true, Ordering::Relaxed);
-
-            heard
-        })
+        with_microphones(microphones, afe, || recognize(afe, recognizer, phrases))
+            .unwrap_or_else(|| Heard::Nothing(String::new()))
     }
+
+    /// Waits for somebody to say something, whatever it is: speech has to start within
+    /// `start_within`, and counts as said when it ends or after `at_most`.
+    ///
+    /// Returns whether something was said.
+    pub fn hear_speech(&mut self, start_within: Duration, at_most: Duration) -> bool {
+        let afe: &Afe = &self.afe;
+
+        afe.reset();
+
+        with_microphones(&mut self.microphones, afe, || {
+            if !wait_for(afe, VoiceActivity::Speech, start_within) {
+                return false;
+            }
+
+            // Speech that does not end counts as said, too.
+            let _ended = wait_for(afe, VoiceActivity::Silence, at_most);
+
+            true
+        })
+        .unwrap_or(false)
+    }
+}
+
+/// Waits until the front end reports `activity`, at most for `timeout`. Returns whether it
+/// did.
+fn wait_for(afe: &Afe, activity: VoiceActivity, timeout: Duration) -> bool {
+    let start = Instant::now();
+
+    while start.elapsed() < timeout {
+        match afe.fetch() {
+            Some(now) if now == activity => return true,
+            Some(_) => {}
+            None => return false,
+        }
+    }
+
+    false
+}
+
+/// Runs `work` while a thread feeds the microphones into the front end. `None` if that
+/// thread cannot be created.
+fn with_microphones<T>(
+    microphones: &mut Microphones<'_>,
+    afe: &Afe,
+    work: impl FnOnce() -> T,
+) -> Option<T> {
+    let stop = AtomicBool::new(false);
+
+    std::thread::scope(|scope| {
+        let builder = std::thread::Builder::new()
+            .name("afe-feed".into())
+            .stack_size(FEED_STACK_BYTES);
+        let feeder =
+            with_external_stacks(|| builder.spawn_scoped(scope, || feed(microphones, afe, &stop)));
+
+        let done = match feeder {
+            Ok(_) => Some(work()),
+            Err(error) => {
+                log::error!("cannot start the microphone thread: {error}");
+                None
+            }
+        };
+
+        stop.store(true, Ordering::Relaxed);
+
+        done
+    })
 }
 
 /// Feeds microphone audio to the front end until told to stop.
