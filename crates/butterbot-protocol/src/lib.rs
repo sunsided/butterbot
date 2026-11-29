@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod feed;
 mod steering;
 
 /// UUID of the service that carries the link, in the byte order of the Bluetooth stack
