@@ -32,11 +32,13 @@ use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
+use butterbot_behaviour::dice;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::poke::Pokes;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
 use butterbot_voice::activations::ACTIVATIONS;
+use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use esp_idf_svc::hal::modem::WifiModem;
@@ -127,6 +129,36 @@ enum Request {
     Command,
     /// Wait for somebody to say something, whatever it is.
     Speech,
+    /// Listen for one of these words in place of the voice commands.
+    Words(Words),
+}
+
+/// Words to listen for: what to say, and how the recognizer knows it.
+type Words = Vec<(&'static str, FuzzyPhrase<'static>)>;
+
+/// The voice commands as words to listen for.
+fn commands() -> Words {
+    ACTIVATIONS
+        .iter()
+        .map(|activation| (activation.text, activation.phrase()))
+        .collect()
+}
+
+/// Listens for one of `words`, then puts the voice commands back.
+fn hear_word(listener: &mut Listener<'_>, words: Words) -> Heard {
+    let heard = match listener.set_commands(words) {
+        Ok(_) => listener.listen(),
+        Err(error) => {
+            log::error!("cannot listen for other words: {error}");
+            Heard::Nothing(String::new())
+        }
+    };
+
+    if let Err(error) = listener.set_commands(commands()) {
+        log::error!("cannot put the voice commands back: {error}");
+    }
+
+    heard
 }
 
 /// What the voice thread answers.
@@ -161,11 +193,8 @@ impl Voice {
         // Internal stack: loading the speech models maps flash, which freezes the cache and
         // with it external RAM.
         builder.spawn(move || {
-            let commands = ACTIVATIONS
-                .iter()
-                .map(|activation| (activation.text, activation.phrase()));
             let listener = Listener::new(microphones)
-                .and_then(|mut listener| listener.set_commands(commands).map(|_| listener));
+                .and_then(|mut listener| listener.set_commands(commands()).map(|_| listener));
 
             let mut listener = match listener {
                 Ok(listener) => listener,
@@ -183,6 +212,7 @@ impl Voice {
                     Request::Speech => {
                         Answer::Speech(listener.hear_speech(SPEECH_START, SPEECH_LONGEST))
                     }
+                    Request::Words(words) => Answer::Command(hear_word(&mut listener, words)),
                 };
 
                 if answers.send(answer).is_err() {
@@ -668,22 +698,96 @@ impl Robot {
         self.become_idle();
     }
 
-    /// Waits until somebody said something, and returns whether somebody did. Listening
-    /// that still runs from before ends first.
-    fn hear_speech(&mut self) -> bool {
+    /// Asks the voice thread for something and waits for the answer, with the light
+    /// showing that the robot listens. Listening that still runs from before ends first.
+    fn ask_voice(&mut self, request: Request) -> Option<Answer> {
         if self.voice.busy {
             self.voice.busy = self.voice.heard.recv().is_err();
         }
 
-        if self.voice.requests.send(Request::Speech).is_err() {
-            return false;
-        }
+        self.voice.requests.send(request).ok()?;
 
         self.light.set_listening(true);
-        let said = matches!(self.voice.heard.recv(), Ok(Answer::Speech(true)));
+        let answer = self.voice.heard.recv().ok();
         self.light.set_listening(false);
 
-        said
+        answer
+    }
+
+    /// Waits until somebody said something, and returns whether somebody did.
+    fn hear_speech(&mut self) -> bool {
+        matches!(self.ask_voice(Request::Speech), Some(Answer::Speech(true)))
+    }
+
+    /// Listens for one of the words and returns its meaning. Without one, the robot says
+    /// why (called off, `silence` if it heard nothing, `unknown` if it heard something
+    /// else) and `None` comes back.
+    fn hear_one_of<T: Copy>(
+        &mut self,
+        words: &[dice::Word<T>],
+        silence: Phrase,
+        unknown: Phrase,
+    ) -> Option<T> {
+        let list = words.iter().map(|word| (word.text, word.phrase)).collect();
+
+        let reason = match self.ask_voice(Request::Words(list)) {
+            Some(Answer::Command(Heard::Command { index, .. })) => {
+                return words.get(index).map(|word| word.meaning);
+            }
+            Some(Answer::Command(Heard::Abort)) => Phrase::ListenAbort,
+            Some(Answer::Command(Heard::Nothing(heard))) if !heard.is_empty() => unknown,
+            _ => silence,
+        };
+
+        log::info!("no word: {reason:?}");
+        self.say(reason);
+
+        None
+    }
+
+    /// Rolls dice: asks how many and, unless the command said so, which kind, then rolls
+    /// them and says the sum.
+    fn dice(&mut self, known: Option<dice::Kind>) {
+        let tell = |robot: &Self, phase, kind, count, result| {
+            let message = dice::message(phase, kind, count, result);
+
+            robot.tell(Action::Scenario(Scenario::DiceRoll), &message);
+        };
+
+        tell(self, dice::Phase::AskCount, None, 0, 0);
+        self.say(Phrase::DiceRollAskCount);
+
+        let silence = Phrase::DiceRollCountTimeout;
+        let Some(count) = self.hear_one_of(&dice::COUNTS, silence, Phrase::DiceRollCountInvalid)
+        else {
+            return;
+        };
+
+        let kind = if let Some(kind) = known {
+            kind
+        } else {
+            tell(self, dice::Phase::AskKind, None, count, 0);
+            self.say(Phrase::DiceRollAskType);
+
+            let silence = Phrase::DiceRollTypeTimeout;
+            let Some(kind) = self.hear_one_of(&dice::KINDS, silence, Phrase::DiceRollTypeInvalid)
+            else {
+                return;
+            };
+
+            kind
+        };
+
+        let result = dice::roll(count, kind, random);
+        let sound = dice::ROLL_SOUNDS[random() as usize % dice::ROLL_SOUNDS.len()];
+
+        log::info!("dice: {count} of {kind:?}: {result}");
+
+        self.play([Sound::Speech(format!("{count}d{} roll", kind.sides()))]);
+        tell(self, dice::Phase::Rolling, Some(kind), count, 0);
+        self.play([Sound::Clip(sound.into())]);
+        tell(self, dice::Phase::Result, Some(kind), count, result);
+        self.play([Sound::Speech(result.to_string())]);
     }
 
     /// Answers a question like a magic eight ball: asks for the question, waits until it
@@ -716,6 +820,7 @@ impl Robot {
     fn scenario(&mut self, scenario: Scenario, detail: u8) {
         let phrase = match scenario {
             Scenario::EightBall => return self.eight_ball(),
+            Scenario::DiceRoll => return self.dice(dice::Kind::from_detail(detail)),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,
             Scenario::PassTheButter => Phrase::PassTheButter,

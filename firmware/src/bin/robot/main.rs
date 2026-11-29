@@ -34,8 +34,8 @@ use tca9555_ng::Tca9555;
 /// Speed of the main I²C bus.
 const I2C_KILOHERTZ: u32 = 400;
 
-/// Gain of the speaker: quiet, for the desk.
-const GAIN: f32 = 0.05;
+/// Gain of the speaker: quiet, for the desk, but to be heard by day.
+const GAIN: f32 = 0.15;
 
 /// Stack of the thread that reports the memory, in bytes.
 const REPORT_STACK_BYTES: usize = 6 * 1024;
