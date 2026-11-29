@@ -11,7 +11,7 @@ use esp_idf_svc::ipv4::{self, ClientSettings, Mask, Subnet};
 use esp_idf_svc::netif::{EspNetif, NetifConfiguration, NetifStack};
 use esp_idf_svc::sys::EspError;
 use esp_idf_svc::wifi::{
-    AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiDriver,
+    AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, ScanMethod, WifiDriver,
 };
 use std::net::Ipv4Addr;
 
@@ -24,6 +24,9 @@ pub const CONTROLLER_ADDRESS: Ipv4Addr = Ipv4Addr::new(11, 0, 0, 1);
 
 /// Length of the network part of the addresses, in bits.
 const NETWORK_BITS: u8 = 24;
+
+/// The Wi-Fi channel of the network of the controller.
+const CONTROLLER_CHANNEL: u8 = 1;
 
 /// Why the robot could not join a network.
 #[derive(Debug)]
@@ -105,6 +108,11 @@ impl Station {
                 .try_into()
                 .map_err(|_| Error::Credentials)?,
             auth_method: AuthMethod::WPA2Personal,
+            // The controller is on channel 1, as the C++ firmware assumes too. Starting
+            // there and taking the first match saves a scan of all channels, which took
+            // five seconds with Bluetooth active.
+            channel: Some(CONTROLLER_CHANNEL),
+            scan_method: ScanMethod::FastScan,
             ..ClientConfiguration::default()
         });
 
