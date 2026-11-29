@@ -8,6 +8,7 @@ use bm8563::{Bm8563, DateTime};
 use butterbot_behaviour::lights::Lights;
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
+use butterbot_firmware::battery::{self, EXPANDER_CALIB_EN};
 use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
 use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
@@ -156,6 +157,20 @@ fn report_regularly() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Switches the amplifier of the speaker on or off.
+fn switch_amplifier(expander: &SharedExpander, on: bool) {
+    let mut expander = expander.lock().unwrap_or_else(PoisonError::into_inner);
+    let result = if on {
+        expander.set_high(EXPANDER_AMP_ENABLE)
+    } else {
+        expander.set_low(EXPANDER_AMP_ENABLE)
+    };
+
+    if let Err(error) = result {
+        log::error!("cannot switch the amplifier: {error:?}");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -177,7 +192,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut clock = Bm8563::new(MutexDevice::new(bus));
     set_clock_once(&mut clock);
     let mut expander = Tca9555::new(MutexDevice::new(bus));
-    expander.make_outputs(EXPANDER_AMP_ENABLE | EXPANDER_LED, 0)?;
+    expander.make_outputs(EXPANDER_AMP_ENABLE | EXPANDER_LED | EXPANDER_CALIB_EN, 0)?;
     let expander: SharedExpander = Arc::new(Mutex::new(expander));
     let amplifier = Arc::clone(&expander);
 
@@ -190,18 +205,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let _mounted = MountedSpiffs::mount(spiffs, "/spiffs", 16)?;
 
     let speaker = Speaker::new(peripherals.i2s1, pins.gpio45, pins.gpio5, pins.gpio3)?;
-    let audio = Audio::start(speaker, move |on| {
-        let mut expander = amplifier.lock().unwrap_or_else(PoisonError::into_inner);
-        let result = if on {
-            expander.set_high(EXPANDER_AMP_ENABLE)
-        } else {
-            expander.set_low(EXPANDER_AMP_ENABLE)
-        };
-
-        if let Err(error) = result {
-            log::error!("cannot switch the amplifier: {error:?}");
-        }
-    })?;
+    let audio = Audio::start(speaker, move |on| switch_amplifier(&amplifier, on))?;
     audio.set_gain(GAIN);
     let light = Light::start(Arc::clone(&expander), audio.clone())?;
     let module_bus = Arc::new(Mutex::new(I2cDriver::new(
@@ -211,7 +215,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         &config,
     )?));
     let modules = modules::watch(Connector {
-        expander,
+        expander: Arc::clone(&expander),
         control_6: PinDriver::input(pins.gpio2, Pull::Up)?,
         bus: Arc::clone(&module_bus),
     })?;
@@ -249,6 +253,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         accelerometer,
         bottom_sensor: bottom_sensor.clone(),
     })?;
+    let battery = battery::watch(battery::Hardware {
+        adc: peripherals.adc1,
+        pin: pins.gpio6,
+        expander,
+        base: base.clone(),
+    })?;
     let parts = Parts {
         link,
         events,
@@ -256,6 +266,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         light,
         clock,
         modules,
+        battery,
         motions,
         bottom_sensor,
         settings,

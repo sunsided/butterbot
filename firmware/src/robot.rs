@@ -25,6 +25,7 @@
 
 use crate::audio::{Audio, Sound};
 use crate::base::{Base, BusDevice};
+use crate::battery;
 use crate::faces;
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
@@ -38,6 +39,7 @@ use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
 use bm8563::Bm8563;
+use butterbot_behaviour::battery::{Charge, Level, Remark, status_message};
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
@@ -329,6 +331,8 @@ pub struct Parts {
     pub clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     pub modules: Receiver<modules::Event>,
+    /// What changes about the battery.
+    pub battery: Receiver<battery::Event>,
     /// What happens to the robot off the ground.
     pub motions: Receiver<Motion>,
     /// How the sensor under the robot is used; shared with the thread behind `motions`.
@@ -367,6 +371,16 @@ pub struct Robot {
     clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     modules: Receiver<modules::Event>,
+    /// What changes about the battery.
+    battery: Receiver<battery::Event>,
+    /// How full the battery is, once it is known.
+    level: Option<Level>,
+    /// Whether the charger is connected.
+    charge: Charge,
+    /// Whether the robot warned about the low battery since it was last charged.
+    low_reported: bool,
+    /// What the robot has to say about the battery as soon as it is idle.
+    battery_remark: Option<Remark>,
     /// What happens to the robot off the ground.
     motions: Receiver<Motion>,
     /// How the sensor under the robot is used; shared with the thread behind `motions`.
@@ -429,6 +443,11 @@ impl Robot {
             light: parts.light,
             clock: parts.clock,
             modules: parts.modules,
+            battery: parts.battery,
+            level: None,
+            charge: Charge::Unplugged,
+            low_reported: false,
+            battery_remark: None,
             motions: parts.motions,
             bottom_sensor: parts.bottom_sensor,
             settings: parts.settings,
@@ -491,6 +510,16 @@ impl Robot {
                 && let Ok(event) = self.modules.try_recv()
             {
                 self.module_changed(event);
+            }
+
+            while let Ok(event) = self.battery.try_recv() {
+                self.on_battery(event);
+            }
+
+            if self.state == State::Idle
+                && let Some(remark) = self.battery_remark.take()
+            {
+                self.battery_remark(remark);
             }
 
             if self.state == State::Idle
@@ -605,7 +634,10 @@ impl Robot {
                     self.toggle_mute();
                 }
             }
-            (_, Event::Connected(Channel::Controller)) => self.tell_mute(),
+            (_, Event::Connected(Channel::Controller)) => {
+                self.tell_battery();
+                self.tell_mute();
+            }
             // Never the bytes of the phone: they can carry the text of notifications.
             (_, Event::PhoneData(bytes)) => {
                 log::info!("link: {} bytes from the phone", bytes.len());
@@ -1046,6 +1078,74 @@ impl Robot {
 
         self.tell(Action::Idle(Idle::Observe), &message);
         self.play([Sound::Speech(text.into())]);
+    }
+
+    /// Notes what changed about the battery, tells the controller, and decides what the
+    /// robot has to say about it.
+    fn on_battery(&mut self, event: battery::Event) {
+        match event {
+            battery::Event::Charge(charge) => {
+                self.charge = charge;
+
+                let remark = match charge {
+                    Charge::Unplugged => None,
+                    Charge::Charging => Some(Remark::Charging),
+                    Charge::Full => Some(Remark::ChargingFull),
+                };
+
+                // The first report is the state at the start, which is no news; the
+                // level is not known before it.
+                if remark.is_some() && self.level.is_some() {
+                    self.low_reported = false;
+                    self.battery_remark = remark;
+                }
+            }
+            battery::Event::Level(level) => {
+                self.level = Some(level);
+
+                if level == Level::VeryLow && !self.low_reported {
+                    self.low_reported = true;
+                    self.battery_remark = Some(Remark::Low);
+                }
+
+                // shortcut: the C++ firmware says goodbye and switches the robot off
+                // here. Switching off is not ported, so the robot only logs it.
+                if level == Level::Critical && self.charge == Charge::Unplugged {
+                    log::error!("battery critical: the robot should switch off now");
+                }
+            }
+        }
+
+        self.tell_battery();
+    }
+
+    /// Tells the controller how full the battery is and whether the charger is
+    /// connected, once the level is known.
+    fn tell_battery(&self) {
+        if let Some(level) = self.level {
+            self.tell(
+                Action::Idle(Idle::BatteryLevel),
+                &status_message(level, self.charge),
+            );
+        }
+    }
+
+    /// Says something about the battery, and tells the controller.
+    fn battery_remark(&mut self, remark: Remark) {
+        let action = match remark {
+            Remark::Low => Idle::BatteryLow,
+            Remark::Charging => Idle::Charging,
+            Remark::ChargingFull => Idle::ChargingFull,
+        };
+
+        log::info!("battery: {remark:?}");
+
+        if let Some((number, text)) = self.wording(remark.phrase()) {
+            self.tell(Action::Idle(action), &remark.message(number));
+            self.play([Sound::Speech(text.into())]);
+        }
+
+        self.become_idle();
     }
 
     /// Takes the settings the controller sent: stores them, and says what changed if

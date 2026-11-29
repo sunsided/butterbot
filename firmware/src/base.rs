@@ -134,6 +134,19 @@ impl Base {
         self.set_speeds(0, 0);
     }
 
+    /// Whether the charger is connected and what the battery does on it. `None` if the
+    /// base board does not answer.
+    #[must_use]
+    pub fn charging_state(&self) -> Option<ChargingState> {
+        let mut board = self
+            .shared
+            .board
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        board.charging_state().ok()
+    }
+
     /// Whether the robot is off the charger. If the base board does not answer, it counts
     /// as off the charger, as in the C++ firmware.
     #[must_use]

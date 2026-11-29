@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod base;
+pub mod battery;
 pub mod camera;
 pub mod diagnostics;
 pub mod faces;
