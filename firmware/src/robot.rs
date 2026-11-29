@@ -48,6 +48,7 @@ use butterbot_behaviour::battery::{Charge, Level, Remark, ShutdownReason, status
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
+use butterbot_behaviour::dance::{self, Choreography};
 use butterbot_behaviour::dice;
 use butterbot_behaviour::drive::{self, Move, Refusal};
 use butterbot_behaviour::gas;
@@ -75,6 +76,7 @@ use esp_idf_svc::sys;
 use sc7a20::Sc7a20;
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, PoisonError};
 use std::thread;
@@ -215,6 +217,9 @@ enum Request {
     Speech,
     /// Listen for one of these words in place of the voice commands.
     Words(Words),
+    /// Listen for one of these words, again and again, until one is heard or the flag
+    /// is set.
+    Until(Words, Arc<AtomicBool>),
 }
 
 /// Words to listen for: what to say, and how the recognizer knows it.
@@ -234,8 +239,9 @@ fn commands() -> Words {
         .collect()
 }
 
-/// Listens for one of `words`, then puts the voice commands back.
-fn hear_word(listener: &mut Listener<'_>, words: Words) -> Heard {
+/// Listens for one of `words`, then puts the voice commands back. With `over`, it
+/// listens again and again until it hears one of the words or the flag is set.
+fn hear_word(listener: &mut Listener<'_>, words: Words, over: Option<&AtomicBool>) -> Heard {
     let started = Instant::now();
     let heard = match listener.set_commands(words) {
         Ok(unusable) => {
@@ -244,7 +250,15 @@ fn hear_word(listener: &mut Listener<'_>, words: Words) -> Heard {
             }
 
             log::info!("words loaded in {:?}", started.elapsed());
-            listener.listen()
+
+            loop {
+                let heard = listener.listen();
+                let again = over.is_some_and(|over| !over.load(Ordering::Relaxed));
+
+                if matches!(heard, Heard::Command { .. }) || !again {
+                    break heard;
+                }
+            }
         }
         Err(error) => {
             log::error!("cannot listen for other words: {error}");
@@ -310,7 +324,10 @@ impl Voice {
                     Request::Speech => {
                         Answer::Speech(listener.hear_speech(SPEECH_START, SPEECH_LONGEST))
                     }
-                    Request::Words(words) => Answer::Command(hear_word(&mut listener, words)),
+                    Request::Words(words) => Answer::Command(hear_word(&mut listener, words, None)),
+                    Request::Until(words, over) => {
+                        Answer::Command(hear_word(&mut listener, words, Some(&over)))
+                    }
                 };
 
                 if answers.send(answer).is_err() {
@@ -600,7 +617,9 @@ impl Robot {
                     && now != 2
                 {
                     log::warn!("TEMPORARY front sensor: {now}");
-                    self.play([Sound::Speech(if now == 1 { "front" } else { "clear" }.into())]);
+                    self.play([Sound::Speech(
+                        if now == 1 { "front" } else { "clear" }.into(),
+                    )]);
                 }
             }
 
@@ -1276,13 +1295,7 @@ impl Robot {
         };
 
         if let Err(refusal) = self.may_drive() {
-            log::info!("not driving: {refusal:?}");
-
-            if let Some(message) = refusal.message() {
-                self.tell(Action::Idle(Idle::CantMove), &message);
-            }
-
-            self.say(refusal.phrase());
+            self.refuse(refusal);
             return;
         }
 
@@ -1298,6 +1311,142 @@ impl Robot {
         if !self.travel(&[step]) {
             self.say(Phrase::RoutineInterrupted);
         }
+    }
+
+    /// Says why the robot does not drive, and tells the controller.
+    fn refuse(&mut self, refusal: Refusal) {
+        log::info!("not driving: {refusal:?}");
+
+        if let Some(message) = refusal.message() {
+            self.tell(Action::Idle(Idle::CantMove), &message);
+        }
+
+        self.say(refusal.phrase());
+    }
+
+    /// Dances: random moves until the time is over, somebody says "stop dancing", or
+    /// something comes in between.
+    fn dance(&mut self) {
+        if let Err(refusal) = self.may_drive() {
+            self.refuse(refusal);
+            return;
+        }
+
+        self.tell(Action::Scenario(Scenario::Dance), &[]);
+        self.remark(Phrase::DanceStart);
+
+        // Listening that still runs from before ends first.
+        if self.voice.busy {
+            self.voice.busy = self.voice.heard.recv().is_err();
+        }
+
+        let over = Arc::new(AtomicBool::new(false));
+        let request = Request::Until(vec![dance::STOP], Arc::clone(&over));
+
+        self.voice.busy = self.voice.requests.send(request).is_ok();
+
+        let end = self.dance_on();
+
+        self.base.stop();
+        over.store(true, Ordering::Relaxed);
+        log::info!("dance over: {end:?}");
+
+        if let Some(phrase) = end.phrase() {
+            self.say(phrase);
+        }
+    }
+
+    /// Starts to say a wording of a phrase, without waiting for it.
+    fn remark(&mut self, phrase: Phrase) {
+        if let Some((_, text)) = self.wording(phrase) {
+            self.audio.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Dances until the dance ends, and returns why. The motors still run then.
+    fn dance_on(&mut self) -> dance::End {
+        let started = Instant::now();
+        let length = Duration::from_millis(dance::length_ms(random()).into());
+        let mut choreography = Choreography::default();
+        let mut next_move = started;
+        let mut next_remark = started + Duration::from_millis(dance::FIRST_REMARK_AFTER_MS.into());
+
+        self.motions.try_iter().for_each(drop);
+
+        loop {
+            let now = Instant::now();
+
+            if now >= next_move {
+                let step = choreography.next(random);
+
+                self.base.set_speeds(scale(step.left), scale(step.right));
+                next_move = now + Duration::from_millis(step.ms.into());
+            }
+
+            thread::sleep(DRIVE_CHECK_EVERY);
+
+            if let Ok(answer) = self.voice.heard.try_recv() {
+                self.voice.busy = false;
+
+                if matches!(answer, Answer::Command(Heard::Command { .. })) {
+                    return dance::End::Voice;
+                }
+            }
+
+            if self.dance_interrupted() {
+                return dance::End::Interrupted;
+            }
+
+            if started.elapsed() > length {
+                return dance::End::Natural;
+            }
+
+            if now >= next_remark {
+                next_remark = now + Duration::from_millis(dance::remark_pause_ms(random()).into());
+
+                if dance::remarks(random()) {
+                    self.remark(Phrase::DanceInterlude);
+                }
+            }
+        }
+    }
+
+    /// Whether something came in between the dance: the sensors, the button, a poke or
+    /// "listen" of the controller, or a module. Everything else the controller sent is
+    /// kept for later.
+    fn dance_interrupted(&mut self) -> bool {
+        let trusted = self.trusts_bottom_sensor();
+        let handled = trusted && self.motions.try_recv().is_ok();
+        let mut interrupted = handled || self.ground.surroundings().blocked(trusted);
+
+        match self.button.update(self.button_pin.is_high(), self.now_ms()) {
+            Some(ButtonAction::Pressed) => {
+                // The release of this press is not a request to listen.
+                self.release_used = true;
+                interrupted = true;
+            }
+            Some(ButtonAction::PowerOff) => {
+                self.base.stop();
+                self.shut_down(ShutdownReason::Command)
+            }
+            _ => {}
+        }
+
+        for event in self.events.try_iter() {
+            if matches!(event, Event::Command(Command::Poke | Command::Listen)) {
+                interrupted = true;
+            } else {
+                self.pending.push_back(event);
+            }
+        }
+
+        if let Ok(event) = self.modules.try_recv() {
+            self.base.stop();
+            self.module_changed(event);
+            interrupted = true;
+        }
+
+        interrupted
     }
 
     /// Says something, and tells the controller.
@@ -2066,6 +2215,7 @@ impl Robot {
             Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
             Scenario::GasModule => return self.air_quality(),
             Scenario::VoiceControl => return self.voice_move(detail),
+            Scenario::Dance => return self.dance(),
             Scenario::IrTrain => return self.learn_remote(),
             Scenario::IrForget => return self.forget_remote(),
             Scenario::IrForgetAll => return self.forget_remotes(),

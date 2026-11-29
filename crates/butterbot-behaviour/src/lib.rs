@@ -14,6 +14,7 @@ pub mod battery;
 pub mod button;
 pub mod climate;
 pub mod clock;
+pub mod dance;
 pub mod dice;
 pub mod drive;
 pub mod gas;
