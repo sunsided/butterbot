@@ -15,6 +15,7 @@ pub mod button;
 pub mod climate;
 pub mod clock;
 pub mod dice;
+pub mod drive;
 pub mod gas;
 pub mod idle;
 pub mod infrared;

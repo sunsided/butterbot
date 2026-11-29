@@ -34,7 +34,7 @@ use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::module_lights::ModuleLights;
 use crate::modules::{self, SharedModuleBus};
-use crate::motion::BottomSensor;
+use crate::motion::{BottomSensor, Ground};
 use crate::objects;
 use crate::power;
 use crate::remotes::Remotes;
@@ -49,18 +49,20 @@ use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
+use butterbot_behaviour::drive::{self, Move, Refusal};
 use butterbot_behaviour::gas;
 use butterbot_behaviour::idle;
 use butterbot_behaviour::infrared::{Command as RemoteCommand, process, too_similar};
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
-use butterbot_behaviour::motion::Motion;
+use butterbot_behaviour::motion::{Motion, Pose};
 use butterbot_behaviour::poke::Pokes;
 use butterbot_behaviour::settings;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{
-    Action, ActivityMode, Command, Drive, Idle, Message, Network, Rc, Scenario, Settings,
+    Action, ActivityMode, BottomSensorMode, Command, Drive, Idle, Message, Network, Rc, Scenario,
+    Settings,
 };
 use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
@@ -70,6 +72,7 @@ use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use esp_idf_svc::hal::modem::WifiModem;
 use esp_idf_svc::sys;
+use sc7a20::Sc7a20;
 use std::collections::VecDeque;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -132,6 +135,12 @@ fn scale(speed: i8) -> i8 {
 
     i8::try_from(scaled).unwrap_or(0)
 }
+
+/// How long the robot waits for the distance sensors to report before it drives.
+const SENSORS_WITHIN: Duration = Duration::from_millis(500);
+
+/// How often the robot looks at the sensors while it drives on its own.
+const DRIVE_CHECK_EVERY: Duration = Duration::from_millis(20);
 
 /// How long the robot waits for a question to start.
 const SPEECH_START: Duration = Duration::from_secs(4);
@@ -356,6 +365,10 @@ pub struct Parts {
     pub alarm: Alarm,
     /// What the armed alarm module sees: motion, or its end.
     pub intrusions: Receiver<bool>,
+    /// What the distance sensors see, kept up to date by the motion thread.
+    pub ground: Ground,
+    /// The accelerometer, to tell whether the robot stands upright before it drives.
+    pub accelerometer: Sc7a20<BusDevice>,
     /// The learned remote-control commands.
     pub remotes: Remotes,
     /// The sensor of the gas module.
@@ -418,6 +431,10 @@ pub struct Robot {
     intrusions: Receiver<bool>,
     /// Whether the robot last called out an intruder.
     intruder: bool,
+    /// What the distance sensors see, kept up to date by the motion thread.
+    ground: Ground,
+    /// The accelerometer, to tell whether the robot stands upright before it drives.
+    accelerometer: Sc7a20<BusDevice>,
     /// The learned remote-control commands.
     remotes: Remotes,
     /// The sensor of the gas module.
@@ -493,6 +510,8 @@ impl Robot {
             alarm: parts.alarm,
             intrusions: parts.intrusions,
             intruder: false,
+            ground: parts.ground,
+            accelerometer: parts.accelerometer,
             remotes: parts.remotes,
             gas: parts.gas,
             gas_ready_at: None,
@@ -569,6 +588,20 @@ impl Robot {
 
             while let Ok(event) = self.battery.try_recv() {
                 self.on_battery(event);
+            }
+
+            // TEMPORARY: say what the front sensor sees, to find out where it looks.
+            {
+                static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+                let now = self.ground.surroundings().front_covered.map_or(2, u8::from);
+
+                if self.state == State::Idle
+                    && LAST.swap(now, std::sync::atomic::Ordering::Relaxed) != now
+                    && now != 2
+                {
+                    log::warn!("TEMPORARY front sensor: {now}");
+                    self.play([Sound::Speech(if now == 1 { "front" } else { "clear" }.into())]);
+                }
             }
 
             if self.state == State::Idle && self.gas_ready_at.is_some_and(|at| Instant::now() >= at)
@@ -1126,12 +1159,145 @@ impl Robot {
         match routine {
             Some(idle::Routine::Ramble) => self.ramble(),
             Some(idle::Routine::Observe) => self.observe(),
-            // shortcut: the routines in which the robot drives are not ported, so it does
-            // nothing instead.
-            Some(idle::Routine::Wander | idle::Routine::Person) | None => {}
+            Some(idle::Routine::Wander) => self.wander(),
+            // shortcut: looking for a person is not ported, so the robot does nothing
+            // instead.
+            Some(idle::Routine::Person) | None => {}
         }
 
         self.become_idle();
+    }
+
+    /// Whether the robot stands upright on the ground. An accelerometer that cannot be
+    /// read counts as not upright.
+    fn stands_upright(&mut self) -> bool {
+        let upright = self
+            .accelerometer
+            .read_sample()
+            .is_ok_and(|sample| Pose::of([sample.x, sample.y, sample.z]) == Pose::Straight);
+
+        !self.ground.is_lifted() && upright
+    }
+
+    /// Whether the sensor under the robot alone decides that the ground ends.
+    fn trusts_bottom_sensor(&self) -> bool {
+        self.bottom_sensor.get() == BottomSensorMode::On
+    }
+
+    /// Checks whether the robot may drive: off the charger, upright on the ground, and
+    /// with nothing in the way by a fresh reading of the distance sensors.
+    fn may_drive(&mut self) -> Result<(), Refusal> {
+        if !self.base.is_unplugged() {
+            return Err(Refusal::Charging);
+        }
+
+        if !self.stands_upright() {
+            return Err(Refusal::Unstable);
+        }
+
+        let before = self.ground.readings();
+        let asked = Instant::now();
+
+        self.base.request_proximity();
+
+        // Without an answer in time the robot goes by what the sensors said last, as
+        // the C++ firmware does.
+        while self.ground.readings() == before && asked.elapsed() < SENSORS_WITHIN {
+            thread::sleep(DRIVE_CHECK_EVERY);
+        }
+
+        log::info!(
+            "before driving: {:?}, reading arrived: {}",
+            self.ground.surroundings(),
+            self.ground.readings() != before
+        );
+
+        if self
+            .ground
+            .surroundings()
+            .blocked(self.trusts_bottom_sensor())
+        {
+            return Err(Refusal::Blocked);
+        }
+
+        Ok(())
+    }
+
+    /// Drives the moves one after the other, at the speed limit of this firmware.
+    /// Stops early, and returns `false`, when something comes in the way, the ground
+    /// ends, or, with a trusted sensor under the robot, the robot is moved by hand.
+    fn travel(&mut self, moves: &[Move]) -> bool {
+        let trusted = self.trusts_bottom_sensor();
+        let mut finished = true;
+
+        self.motions.try_iter().for_each(drop);
+
+        'moves: for step in moves {
+            let until = Instant::now() + Duration::from_millis(step.ms.into());
+
+            log::info!("driving: {step:?}");
+            self.base.set_speeds(scale(step.left), scale(step.right));
+
+            while Instant::now() < until {
+                thread::sleep(DRIVE_CHECK_EVERY);
+
+                let handled = trusted && self.motions.try_recv().is_ok();
+
+                if handled || self.ground.surroundings().blocked(trusted) {
+                    log::info!("driving: interrupted");
+                    finished = false;
+                    break 'moves;
+                }
+            }
+        }
+
+        self.base.stop();
+
+        finished
+    }
+
+    /// Drives a little on its own: a turn and a stretch forward. If the robot may not
+    /// drive, nothing happens.
+    fn wander(&mut self) {
+        if let Err(refusal) = self.may_drive() {
+            log::info!("not wandering: {refusal:?}");
+            return;
+        }
+
+        self.tell(Action::Idle(Idle::Wander), &[]);
+        self.travel(&drive::wander(random));
+    }
+
+    /// Drives as a voice command says, or says why not.
+    fn voice_move(&mut self, direction: u8) {
+        let Some((phrase, step)) = drive::voice_move(direction) else {
+            log::error!("no movement {direction}");
+            return;
+        };
+
+        if let Err(refusal) = self.may_drive() {
+            log::info!("not driving: {refusal:?}");
+
+            if let Some(message) = refusal.message() {
+                self.tell(Action::Idle(Idle::CantMove), &message);
+            }
+
+            self.say(refusal.phrase());
+            return;
+        }
+
+        self.tell(Action::Scenario(Scenario::VoiceControl), &[direction]);
+        self.say(phrase);
+
+        // The robot may have been picked up while it spoke.
+        if !self.trusts_bottom_sensor() && !self.stands_upright() {
+            self.say(Refusal::Unstable.phrase());
+            return;
+        }
+
+        if !self.travel(&[step]) {
+            self.say(Phrase::RoutineInterrupted);
+        }
     }
 
     /// Says something, and tells the controller.
@@ -1265,6 +1431,8 @@ impl Robot {
             settings.activity = wanted.activity;
         });
         self.bottom_sensor.set(wanted.bottom_sensor);
+        self.base
+            .keep_baseline(wanted.bottom_sensor == BottomSensorMode::On);
 
         if front_changed || bottom_changed {
             self.base.request_proximity();
@@ -1897,6 +2065,7 @@ impl Robot {
             }
             Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
             Scenario::GasModule => return self.air_quality(),
+            Scenario::VoiceControl => return self.voice_move(detail),
             Scenario::IrTrain => return self.learn_remote(),
             Scenario::IrForget => return self.forget_remote(),
             Scenario::IrForgetAll => return self.forget_remotes(),

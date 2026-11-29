@@ -5,12 +5,13 @@
 use crate::base::{Base, BusDevice};
 use crate::threads::with_external_stacks;
 use butterbot_base_board::{Event, ProximitySensor, ProximityState};
+use butterbot_behaviour::drive::Surroundings;
 use butterbot_behaviour::motion::{Lifted, Motion};
 use butterbot_protocol::BottomSensorMode;
 use sc7a20::{FIFO_DEPTH, Sample, Sc7a20};
 use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -41,9 +42,78 @@ impl BottomSensor {
     }
 
     /// The use of the sensor.
-    fn get(&self) -> BottomSensorMode {
+    #[must_use]
+    pub fn get(&self) -> BottomSensorMode {
         BottomSensorMode::from_wire(self.0.load(Ordering::Relaxed).into())
             .unwrap_or(BottomSensorMode::Reduced)
+    }
+}
+
+/// A sensor that has not reported, in [`Ground`].
+const UNKNOWN: u8 = 0;
+
+/// A sensor that sees something close, in [`Ground`].
+const COVERED: u8 = 1;
+
+/// A sensor that sees nothing close, in [`Ground`].
+const UNCOVERED: u8 = 2;
+
+/// What the thread knows about the ground and what is in front of the robot, for the
+/// routines in which the robot drives.
+#[derive(Clone, Default)]
+pub struct Ground(Arc<GroundState>);
+
+/// What [`Ground`] shares.
+#[derive(Default)]
+struct GroundState {
+    /// What the sensor to the front sees.
+    front: AtomicU8,
+    /// What the sensor under the robot sees.
+    bottom: AtomicU8,
+    /// Whether the robot counts as off the ground.
+    lifted: AtomicBool,
+    /// How many full readings of the sensors came so far.
+    readings: AtomicU32,
+}
+
+impl Ground {
+    /// What the two sensors saw last.
+    #[must_use]
+    pub fn surroundings(&self) -> Surroundings {
+        let covered = |sensor: &AtomicU8| match sensor.load(Ordering::Relaxed) {
+            COVERED => Some(true),
+            UNCOVERED => Some(false),
+            _ => None,
+        };
+
+        Surroundings {
+            front_covered: covered(&self.0.front),
+            bottom_covered: covered(&self.0.bottom),
+        }
+    }
+
+    /// Whether the robot counts as off the ground.
+    #[must_use]
+    pub fn is_lifted(&self) -> bool {
+        self.0.lifted.load(Ordering::Relaxed)
+    }
+
+    /// How many full readings of the sensors came so far; a change tells that a
+    /// requested reading arrived.
+    #[must_use]
+    pub fn readings(&self) -> u32 {
+        self.0.readings.load(Ordering::Relaxed)
+    }
+
+    /// Notes what a sensor sees.
+    fn note(sensor: &AtomicU8, state: ProximityState) {
+        let value = match state {
+            ProximityState::Covered => COVERED,
+            ProximityState::Uncovered => UNCOVERED,
+            ProximityState::Unknown => UNKNOWN,
+        };
+
+        sensor.store(value, Ordering::Relaxed);
     }
 }
 
@@ -61,6 +131,8 @@ pub struct Sensors {
     pub accelerometer: Sc7a20<BusDevice>,
     /// How the sensor under the robot is used.
     pub bottom_sensor: BottomSensor,
+    /// Where the thread notes what the sensors see.
+    pub ground: Ground,
 }
 
 /// What the thread works with.
@@ -77,6 +149,8 @@ struct Watch {
     lifted: bool,
     /// How the sensor under the robot is used.
     bottom_sensor: BottomSensor,
+    /// Where the thread notes what the sensors see.
+    ground: Ground,
 }
 
 /// Starts the thread. It takes everything the base board reports; reports other than
@@ -94,6 +168,7 @@ pub fn watch(sensors: Sensors) -> io::Result<Receiver<Motion>> {
         motions,
         lifted: false,
         bottom_sensor: sensors.bottom_sensor,
+        ground: sensors.ground,
     };
     let builder = thread::Builder::new()
         .name("motion".into())
@@ -127,13 +202,27 @@ impl Watch {
             log::info!("base board: {event:?}");
 
             match event {
-                Event::ProximityReading { bottom, .. } if bottom != ProximityState::Unknown => {
-                    self.lifted = bottom == ProximityState::Uncovered;
+                Event::ProximityReading { front, bottom } => {
+                    Ground::note(&self.ground.0.front, front);
+                    Ground::note(&self.ground.0.bottom, bottom);
+                    self.ground.0.readings.fetch_add(1, Ordering::Relaxed);
+
+                    if bottom != ProximityState::Unknown {
+                        self.lifted = bottom == ProximityState::Uncovered;
+                    }
                 }
-                Event::ProximityChange {
-                    sensor: ProximitySensor::Bottom,
-                    covered,
-                } => self.lifted = !covered,
+                Event::ProximityChange { sensor, covered } => {
+                    let (noted, state) = match sensor {
+                        ProximitySensor::Front => (&self.ground.0.front, covered),
+                        ProximitySensor::Bottom => (&self.ground.0.bottom, covered),
+                    };
+
+                    noted.store(if state { COVERED } else { UNCOVERED }, Ordering::Relaxed);
+
+                    if sensor == ProximitySensor::Bottom {
+                        self.lifted = !covered;
+                    }
+                }
                 _ => {}
             }
         }
@@ -142,6 +231,8 @@ impl Watch {
         if self.bottom_sensor.get() == BottomSensorMode::Off {
             self.lifted = false;
         }
+
+        self.ground.0.lifted.store(self.lifted, Ordering::Relaxed);
     }
 
     /// Follows the robot while it is off the ground. Returns `false` if nobody listens

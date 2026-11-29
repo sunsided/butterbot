@@ -9,12 +9,13 @@ use butterbot_base_board::{BaseBoard, ChargingState, Event, MAX_EVENTS, MOTOR_KE
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::i2c::I2cDriver;
+use esp_idf_svc::sys;
 use std::io;
-use std::sync::atomic::{AtomicI8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The main I²C bus, shared between the chips on it.
 pub type SharedBus = &'static Mutex<I2cDriver<'static>>;
@@ -33,6 +34,17 @@ const KEEP_ALIVE: Duration = Duration::from_millis(MOTOR_KEEP_ALIVE_MS as u64);
 
 /// How long the base board needs to stop watching its distance sensors.
 const PROXIMITY_SETTLE: Duration = Duration::from_millis(3);
+
+/// How often the thread looks whether something is due.
+const TICK: Duration = Duration::from_millis(10);
+
+/// How long after a change of the motor speeds the distance sensors take a new
+/// reference: running motors change what the sensors read.
+const REBASELINE_AFTER: Duration = Duration::from_millis(100);
+
+/// GPIO of the line the base board holds high while it has something to report
+/// (`MOTOR_BRD_INT`).
+const EVENTS_PIN: i32 = 20;
 
 /// Stack of the thread, in bytes.
 const STACK_SIZE: usize = 4 * 1024;
@@ -65,6 +77,14 @@ struct Shared {
     left: AtomicI8,
     /// The speed the right motor is commanded to, -100 to 100.
     right: AtomicI8,
+    /// Whether the base board watches its distance sensors.
+    scanning: AtomicBool,
+    /// Whether the reference of the distance sensors stays when the motors change. It
+    /// does while the sensor under the robot guards against the end of the ground, which
+    /// a new reference would interrupt.
+    keep_baseline: AtomicBool,
+    /// When the distance sensors are to take a new reference.
+    rebaseline_at: Mutex<Option<Instant>>,
 }
 
 impl Shared {
@@ -76,8 +96,66 @@ impl Shared {
         );
         let mut board = self.board.lock().unwrap_or_else(PoisonError::into_inner);
 
-        if let Err(error) = board.set_motors(left, right) {
+        // The base board sometimes does not answer right after its distance sensors were
+        // paused, so a failed command is sent once more.
+        let sent = board
+            .set_motors(left, right)
+            .or_else(|_| board.set_motors(left, right));
+
+        if let Err(error) = sent {
             log::error!("cannot command the motors: {error:?}");
+        }
+    }
+
+    /// Changes the commanded speeds. Unless the reference of the distance sensors is to
+    /// stay, the base board stops watching them for the change and takes a new
+    /// reference a moment later, as the C++ firmware does.
+    fn change_speeds(&self, left: i8, right: i8) {
+        let unchanged = self.left.swap(left, Ordering::Relaxed) == left;
+        let unchanged = (self.right.swap(right, Ordering::Relaxed) == right) && unchanged;
+
+        if unchanged {
+            return;
+        }
+
+        let rebaseline =
+            self.scanning.load(Ordering::Relaxed) && !self.keep_baseline.load(Ordering::Relaxed);
+
+        if rebaseline {
+            let mut board = self.board.lock().unwrap_or_else(PoisonError::into_inner);
+
+            if let Err(error) = board.set_proximity_scanning(false) {
+                log::warn!("cannot pause the distance sensors: {error:?}");
+            }
+
+            thread::sleep(PROXIMITY_SETTLE);
+        }
+
+        self.command();
+
+        if rebaseline {
+            let mut at = self
+                .rebaseline_at
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+
+            *at = Some(Instant::now() + REBASELINE_AFTER);
+        }
+    }
+
+    /// Makes the distance sensors take a new reference, if they are watched.
+    fn rebaseline(&self) {
+        if !self.scanning.load(Ordering::Relaxed) {
+            return;
+        }
+
+        let mut board = self.board.lock().unwrap_or_else(PoisonError::into_inner);
+        let stopped = board.set_proximity_scanning(false);
+
+        thread::sleep(PROXIMITY_SETTLE);
+
+        if let Err(error) = stopped.and_then(|()| board.set_proximity_scanning(true)) {
+            log::error!("cannot restart the distance sensors: {error:?}");
         }
     }
 }
@@ -107,7 +185,22 @@ impl Base {
             board: Mutex::new(board),
             left: AtomicI8::new(0),
             right: AtomicI8::new(0),
+            scanning: AtomicBool::new(false),
+            keep_baseline: AtomicBool::new(false),
+            rebaseline_at: Mutex::new(None),
         });
+        let events_pin = sys::gpio_config_t {
+            pin_bit_mask: 1 << EVENTS_PIN,
+            mode: sys::gpio_mode_t_GPIO_MODE_INPUT,
+            pull_down_en: sys::gpio_pulldown_t_GPIO_PULLDOWN_ENABLE,
+            ..Default::default()
+        };
+
+        // SAFETY: the configuration is valid and lives for the call; nothing else uses
+        // the pin.
+        sys::esp!(unsafe { sys::gpio_config(&raw const events_pin) })
+            .map_err(|error| Error::Board(error.to_string()))?;
+
         let (events, receiver) = channel();
         let for_thread = Arc::clone(&shared);
 
@@ -124,9 +217,14 @@ impl Base {
     /// Commands the motors, each from -100 (full speed backwards) to 100. The command holds
     /// until the next one; `(0, 0)` stops.
     pub fn set_speeds(&self, left: i8, right: i8) {
-        self.shared.left.store(left, Ordering::Relaxed);
-        self.shared.right.store(right, Ordering::Relaxed);
-        self.shared.command();
+        self.shared.change_speeds(left, right);
+    }
+
+    /// Sets whether the reference of the distance sensors stays when the motors change;
+    /// it should while the sensor under the robot alone guards against the end of the
+    /// ground.
+    pub fn keep_baseline(&self, keep: bool) {
+        self.shared.keep_baseline.store(keep, Ordering::Relaxed);
     }
 
     /// Stops the motors.
@@ -175,8 +273,9 @@ impl Base {
             .set_proximity_scanning(true)
             .and_then(|()| board.request_proximity_state());
 
-        if let Err(error) = asked {
-            log::error!("cannot watch the distance sensors: {error:?}");
+        match asked {
+            Ok(()) => self.shared.scanning.store(true, Ordering::Relaxed),
+            Err(error) => log::error!("cannot watch the distance sensors: {error:?}"),
         }
     }
 
@@ -196,32 +295,42 @@ impl Base {
     /// Makes the base board take what its distance sensors see now as the normal state:
     /// stops the watching, and starts it again.
     pub fn rebaseline_proximity(&self) {
-        let mut board = self
-            .shared
-            .board
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let stopped = board.set_proximity_scanning(false);
-
-        thread::sleep(PROXIMITY_SETTLE);
-
-        if let Err(error) = stopped.and_then(|()| board.set_proximity_scanning(true)) {
-            log::error!("cannot restart the distance sensors: {error:?}");
-        }
+        self.shared.rebaseline();
     }
 }
 
 /// The loop of the thread: repeats the motor command while the motors run, and passes on
 /// what the base board reports. Ends when nobody listens for reports any more.
 fn run(shared: &Shared, events: &Sender<Event>) {
+    let mut commanded = Instant::now();
+
     loop {
-        thread::sleep(KEEP_ALIVE);
+        thread::sleep(TICK);
 
         let moving =
             shared.left.load(Ordering::Relaxed) != 0 || shared.right.load(Ordering::Relaxed) != 0;
 
-        if moving {
+        if moving && commanded.elapsed() >= KEEP_ALIVE {
             shared.command();
+            commanded = Instant::now();
+        }
+
+        let due = {
+            let mut at = shared
+                .rebaseline_at
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+
+            at.take_if(|at| Instant::now() >= *at).is_some()
+        };
+
+        if due {
+            shared.rebaseline();
+        }
+
+        // SAFETY: plain read of a pin that `Base::start` made an input.
+        if unsafe { sys::gpio_get_level(EVENTS_PIN) } == 0 {
+            continue;
         }
 
         let mut reported = [Event::Unknown([0; Event::WIRE_LEN]); MAX_EVENTS];

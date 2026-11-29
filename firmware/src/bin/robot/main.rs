@@ -16,13 +16,14 @@ use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
 use butterbot_firmware::module_lights::ModuleLights;
 use butterbot_firmware::modules::{self, Connector};
-use butterbot_firmware::motion::{self, BottomSensor, Sensors};
+use butterbot_firmware::motion::{self, BottomSensor, Ground, Sensors};
 use butterbot_firmware::remotes::Remotes;
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::settings::Store;
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
 use butterbot_firmware::threads::with_external_stacks;
 use butterbot_firmware::voice::microphones::Microphones;
+use butterbot_protocol::BottomSensorMode;
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -190,6 +191,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let peripherals = Peripherals::take()?;
     let pins = peripherals.pins;
+    let ledc = peripherals.ledc;
     // Wi-Fi is not started here: its driver takes 43 KB of internal RAM, which the robot
     // needs while it speaks and listens. Remote control starts it when it begins.
     let (_wifi_modem, bluetooth_modem) = peripherals.modem.split();
@@ -249,16 +251,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     let remotes = Remotes::open(nvs.clone())?;
     let stored = settings.get();
     let bottom_sensor = BottomSensor::new(stored.bottom_sensor);
+    base.keep_baseline(stored.bottom_sensor == BottomSensorMode::On);
+    let lights = Lights::with_periods(stored.strobe_period_s, stored.breathe_period_s);
     let driver = Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?);
     let (link, events) = Link::start(driver)?;
     report("Bluetooth");
 
     report_regularly()?;
 
+    let ground = Ground::default();
     let motions = motion::watch(Sensors {
         base: base.clone(),
         base_events,
         accelerometer: accelerometer(bus)?,
+        ground: ground.clone(),
         bottom_sensor: bottom_sensor.clone(),
     })?;
     let (battery, gas) = battery::watch(battery::Hardware {
@@ -277,6 +283,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         modules,
         alarm,
         intrusions,
+        ground,
+        // A second handle on the same chip; the driver keeps no state.
+        accelerometer: Sc7a20::new(MutexDevice::new(bus)),
         remotes,
         gas,
         battery,
@@ -284,12 +293,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         bottom_sensor,
         settings,
         module_bus,
-        module_lights: ModuleLights::start(
-            Lights::with_periods(stored.strobe_period_s, stored.breathe_period_s),
-            pins.gpio39,
-            peripherals.ledc.timer1,
-            peripherals.ledc.channel1,
-        )?,
+        module_lights: ModuleLights::start(lights, pins.gpio39, ledc.timer1, ledc.channel1)?,
         gain: GAIN,
         microphones,
         base,
