@@ -27,7 +27,7 @@ butterbot-protocol = { path = "../crates/butterbot-protocol" }
 butterbot-vision = { path = "../crates/butterbot-vision" }
 butterbot-voice = { path = "../crates/butterbot-voice" }
 embedded-hal = "1.0.0"
-embedded-hal-bus = "0.3.0"
+embedded-hal-bus = { version = "0.3.0", features = ["std"] }
 sc7a20 = { path = "../crates/sc7a20" }
 tca9555-ng = { path = "../crates/tca9555-ng" }
 

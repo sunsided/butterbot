@@ -1,6 +1,7 @@
 //! Parts of the robot firmware that more than one binary uses.
 
 pub mod audio;
+pub mod base;
 pub mod camera;
 pub mod diagnostics;
 pub mod faces;
