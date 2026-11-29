@@ -1,0 +1,15 @@
+[package]
+name = "butterbot-phrases"
+description = "What the CircuitMess ButterBot says: its phrases and how it picks a wording"
+publish = false
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

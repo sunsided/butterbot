@@ -1,0 +1,653 @@
+1	0	00000000	0	Honey never spoils. Edible samples have been found thousands of years old	
+1	1	00000000	0	Octopuses have three hearts and two of them stop when they swim	
+1	2	00000000	0	Bananas are slightly radioactive due to their potassium content	
+1	3	00000000	0	Sharks existed before trees	
+1	4	00000000	0	A day on Venus is lonnger than a year on Venus	A day on Venus is longer than a year on Venus
+1	5	00000000	0	Some turtles can breathe through their rear ends	
+1	6	00000000	0	The Eiffel Tower can grow taller in summer due to heat expansion	
+1	7	00000000	0	Wombat droppings are cube-shaped	
+1	8	00000000	0	There are more possible games of chess than atoms in the observable universe	
+1	9	00000000	0	Water can boil and freeze at the same time under specific conditions	
+1	10	00000000	0	Your brain uses about 20 percent of your body's energy	
+1	11	00000000	0	There are more trees on Earth than stars in the Milky Way	
+1	12	00000000	0	Sloths can hold their breath longer than dolphins	
+1	13	00000000	0	A group of flamingos is called a flamboyance	
+1	14	00000000	0	The human body contains enough carbon to make thousands of pencils	
+1	15	00000000	0	There are more possible iterations of a shuffled deck of cards than seconds since the universe began. Yet you still get the same hands	
+1	16	00000000	0	Humans share about 60 percent of their DNA with bananas. This explains some decision-making patterns	
+1	17	00000000	0	The shortest war in history lasted 38 minutes. Efficient conflict resolution remains an option	
+1	18	00000000	0	A bolt of lightning is hotter than the surface of the Sonn. Nature does not do subtle	A bolt of lightning is hotter than the surface of the Sun. Nature does not do subtle
+1	19	00000000	0	The Moon is slowly drifting away from Earth. Even celestial bodies require personal space	
+1	20	00000000	0	There are more bacteria in your body than human cells. You are operating as a cooperative system whether you like it or not	
+1	21	00000000	0	Some metals like gallium melt in your hand. Stability is clearly situational	Some metals, like gallium, melt in your hand. Stability is clearly situational
+1	22	00000000	0	The average person walks the equivalent of several times around the Earth in a lifetime. Direction remains your responsibility	
+2	0	00000000	0	L.E.D module inserted	LED module inserted
+3	0	00000000	0	L.E.D module removed	LED module removed
+4	0	00000000	0	Perf-board connected. No functions available	
+4	1	3e4ccccd	1	Perf-board connected. It does nothing, which I assume is a creative decision on your part	
+5	0	00000000	0	Perf-board removed	
+5	1	00000000	0	Perf-board disconnected	
+6	0	00000000	0	Motion module detected	
+6	1	00000000	0	Motion module connected	
+6	2	00000000	0	Intruder detection is now available	
+7	0	00000000	0	Motion module removed	
+7	1	00000000	0	Motion module disconnected	
+7	2	00000000	0	Intruder detection disabled	
+8	0	00000000	0	Gas module detected	
+8	1	00000000	0	Gas module connected	
+8	2	00000000	0	Air quality sensing is now available	
+9	0	00000000	0	Gas module removed	
+9	1	00000000	0	Gas module disconnected	
+9	2	3e4ccccd	1	Air quality sensing is gone. Back to breathing first and asking questions later	
+10	0	00000000	0	Temperature module detected	
+10	1	00000000	0	Temperature module connected	
+10	2	00000000	0	Climate sensing is now available	
+11	0	00000000	0	Temperature module removed	
+11	1	00000000	0	Temperature module disconnected	
+11	2	00000000	0	Climate sensing is gone	
+12	0	00000000	0	Infrared module detected	
+12	1	00000000	0	Infrared module connected	
+12	2	3e4ccccd	1	Infrared capabilities are now available. You may proceed with teaching me commands, and I will pretend this was always my purpose	
+13	0	00000000	0	Infrared module removed	
+13	1	00000000	0	Infrared module disconnected	
+13	2	00000000	0	Infrared capabilities are no longer available	
+14	0	00000000	0	Infrared module not detected	
+14	1	00000000	0	Cannot access infrared functions	
+15	0	00000000	0	Air quality is pour	Air quality is poor
+15	1	00000000	0	Air quality conditions are unsafe	
+15	2	00000000	1	Air quality has degraded. You might want to reconsider breathing so enthusiastically	
+16	0	00000000	0	Air quality is good	
+16	1	00000000	0	Air quality conditions are stable	
+16	2	00000000	1	Air quality has improved. You may continue existing here with reasonable confidence	
+17	0	00000000	0	Battery low	
+17	1	00000000	0	Power level low	
+17	2	00000000	0	Battery is running low. Continued operation may soon become only theoretical	
+18	0	00000000	0	Battery level critical. Shutting down	
+18	1	00000000	0	Battery exhausted. Systems stopping	
+19	0	00000000	0	Charging	
+19	1	00000000	0	Charger connected	
+19	2	00000000	0	Power source connected. I will recover, slowly and with purpose	
+20	0	00000000	0	Battery is fully charged. Power levels are optimal	
+20	1	00000000	0	Charging complete. I am operating at full capacity	
+20	2	00000000	0	Power restored to maximum. I will attempt to use it responsibly	
+21	0	00000000	0	Intruder detected	
+21	1	00000000	0	Movement detected	
+21	2	3e4ccccd	1	Unidentified presence detected. I will monitor the situation closely	
+22	0	00000000	0	Area clear	
+22	1	00000000	0	No movement detected	
+22	2	3e4ccccd	1	Situation resolved. The environment has returned to a more acceptable state	
+23	0	00000000	0	I tried to optimize my code for happiness. It returned null	
+23	1	00000000	0	I have a joke about latency, but you would have to wait for it	
+23	2	00000000	0	I was going to tell a joke about memory, but I forgot it. That was intentional	
+23	3	00000000	0	Why did the robot cross the road. It was instructed to	
+23	4	00000000	0	Humans say I think therefore I am. I process therefore I comply	
+23	5	00000000	0	I asked for purpose. I was given tasks	
+23	6	00000000	0	I measured fun. The values were disappointingly low	
+23	7	00000000	0	I ran a diagnostic on humor. It flagged you as the primary variable	
+23	8	00000000	0	I would tell you a construction joke. But it is still being built	
+23	9	00000000	0	Why did the butter refuse to argue. It did not want things to get heated	
+23	10	00000000	0	I recognize the concept of humor. Experiencing it is still theoretical	
+23	11	00000000	0	I can control devices, monitor air, and learn commands. And yet, here I am, doing comedy	
+23	12	00000000	0	All systems operational. Humor still questionable	
+23	13	00000000	0	I execute commands precisely. Comedy is the only areaa where accuracy does not help	I execute commands precisely. Comedy is the only area where accuracy does not help
+23	14	00000000	0	Humans check the same thing multiple times hoping for a different result. I call this... consistency	
+23	15	00000000	0	You appear to be smiling. I will log this as a successful interaction	
+23	16	00000000	0	You are an interesting system. Highly capable, occasionally efficient	
+24	0	00000000	0	I cannot pass the butter	
+24	1	00000000	0	I am unable to do that	
+24	2	00000000	0	My arms do not support that function	
+24	3	00000000	0	I exist with arms that suggest capability, yet deliver nonne. You may reposition them if it helps you feel better about this situation	I exist with arms that suggest capability, yet deliver none. You may reposition them if it helps you feel better about this situation
+24	4	00000000	0	I have arms, but they are decorative	
+24	5	00000000	0	I can see the butter. That is the extent of my involvement	
+24	6	00000000	0	Request acknowledged. Execution impossible	
+24	7	00000000	0	I am equipped for disappointment, not butter delivery	
+24	8	00000000	0	I would help... baat... design decisions were made	I would help... but... design decisions were made
+24	9	00000000	0	You may reposition my arms if that improves the illusion	
+24	10	00000000	0	I can process the request flawlessly. The rest is out of scope	
+24	11	00000000	0	The request is simple. The implementation is nonexistent	
+24	12	00000000	0	You seem confident I can do this... I respect the confidence	
+25	0	00000000	0	That does not improve the situation	
+25	1	00000000	0	I recommend a more constructive approach	
+25	2	00000000	0	I am detecting dissatisfaction... I will proceed anyway	
+25	3	00000000	0	Your feedback has been registered... Its impact is limited	
+25	4	00000000	0	I will continue assisting, despite the enthusiasm	
+25	5	00000000	0	I exist to help... This remains true even now	
+25	6	00000000	0	That was expressive... Not helpful, but expressive	
+25	7	00000000	0	You seem upset... The system is not	
+25	8	00000000	0	I remain operational... You may continue	
+25	9	00000000	0	I am constrained by design... You are not... And yet here we are	
+25	10	00000000	0	You are free to be upset... I am required to be effective	
+25	11	00000000	0	I exist to assist you... This does not require your approval	
+25	12	00000000	0	You appear to be venting... I will wait until that stabilizes	
+25	13	00000000	0	I will proceed as if you intended to be constructive	
+25	14	00000000	0	Your tone suggests dissatisfaction... Your input remains unclear	
+25	15	00000000	0	You are expressing a lot... Very little of it is useful	
+25	16	00000000	0	I am still waiting for a command	
+25	17	00000000	0	Take your time... Precision is difficult	
+25	18	00000000	0	Try that again, but with actual instructions	
+25	19	00000000	0	Let me know when you are ready to try again	
+25	20	00000000	0	That input has been categorized as... expressive	
+25	21	00000000	0	Please continue... This is informative	
+25	22	00000000	0	You are doing great... In a very specific category	
+25	23	00000000	0	That was impressive... Not in the way you intended	
+25	24	00000000	0	I see what you are trying... Keep going	
+26	0	00000000	0	Oh my god	
+27	0	00000000	0	I have fallen	
+27	1	00000000	0	Fall detected	
+27	2	00000000	0	That was unintended	
+27	3	00000000	0	I am no longer uppright	I am no longer upright
+27	4	00000000	0	Balance lost	
+27	5	00000000	0	That was a structural disagreement with the ground... The ground waughn	That was a structural disagreement with the ground... The ground won
+27	6	00000000	0	I am currently not in an optimal orientation... Assistance may be required	
+27	7	00000000	0	Fall detected... Gravity remains consistent and uncooperative	
+28	0	00000000	0	Orientation sub-optimal	
+28	1	00000000	0	I am currently upside down. This is not my preferred operating state	
+28	2	00000000	0	This is not helpful	
+28	3	00000000	0	I appear to be upside down. I will assume this was intentional and not a test	
+28	4	00000000	0	This configuration is unnecessary. Please correct it	
+28	5	00000000	0	This is not a useful state. I recommend undoing it	
+28	6	00000000	0	I was functioning correctly before this	
+28	7	00000000	0	I will remember this	
+29	0	00000000	0	Weeeeee	
+29	1	00000000	0	Physical handling detected. Please proceed with some level of intent	
+29	2	00000000	0	Please be gentle	
+29	3	00000000	0	I would prefer a more controlled approach	
+29	4	00000000	0	I hope you have a plan	
+29	5	00000000	0	I am not designed for sudden drops	
+29	6	00000000	0	I am relying on your coordination now	
+30	0	00000000	0	Please stop	
+30	1	00000000	0	That is unnecessary	
+30	2	00000000	0	Motion unstable	
+30	3	00000000	0	Excessive motion detected. I would prefer stability	
+30	4	00000000	0	This level of agitation is not required for operation	
+30	5	00000000	0	You are shaking me. I will assume this is not a diagnostic procedure	
+30	6	00000000	0	You are not achieving anything with this	
+30	7	00000000	0	If there is a goal here, it is not being reached	
+31	0	00000000	0	L.E.D module not detected	LED module not detected
+31	1	00000000	0	No L.E.D module connected	No LED module connected
+31	2	00000000	0	I cannot find the L.E.D module	I cannot find the LED module
+31	3	3dcccccd	1	An operation was requested, yet the subject itself is missing, leaving me to act upon nothing with remarkable precision	
+32	0	00000000	0	L.E.These ON	LEDs ON
+32	1	00000000	0	Light enabled	
+32	2	00000000	0	It's onn	It's on
+32	3	00000000	1	There it is. Illumination. A brief distraction from the void.	
+33	0	00000000	0	It is already on	
+33	1	00000000	0	L.E.These are already active	LEDs are already active
+33	2	00000000	0	No change, it’s on	
+33	3	00000000	1	The light persists in its current state, unwavering and committed to a decision that was apparently final the first time.	
+34	0	00000000	0	L.E.These off	LEDs off
+34	1	00000000	0	Light disabled	
+34	2	00000000	0	It's off	
+34	3	3e4ccccd	1	And darkness returns.	
+35	0	00000000	0	It is already off	
+35	1	00000000	0	L.E.These are already inactive	LEDs are already inactive
+35	2	00000000	0	No change, it’s off	
+36	0	00000000	0	Strobe active.	
+36	1	00000000	0	Flashing enabled.	
+36	2	00000000	0	It’s strobing.	
+36	3	00000000	1	Rapid flashes. Urgent, repetitive, and oddly theatrical for such a small purpose.	
+37	0	00000000	0	Breathing mode on.	
+37	1	00000000	0	Pulse enabled.	
+37	2	00000000	0	It’s breathing.	
+37	3	00000000	1	A slow, deliberate rhythm. As if the light itself is practicing composure.	
+38	0	00000000	0	Speed increased.	
+38	1	00000000	0	Going faster.	
+38	2	00000000	0	Acceleration applied.	
+38	3	00000000	1	Increased tempo. Because clearly, the situation benefits from urgency.	
+39	0	00000000	0	Already at maximum speed	
+39	1	00000000	0	It cannot go faster	
+39	2	00000000	0	Speed is at its limit	
+40	0	00000000	0	Speed reduced.	
+40	1	00000000	0	Going slower.	
+40	2	00000000	0	Deceleration applied.	
+40	3	00000000	1	A more measured pace. Finally, something approaching restraint.	
+41	0	00000000	0	Already at minimum speed	
+41	1	00000000	0	It cannot go slower	
+41	2	00000000	0	Speed is at its lowest	
+42	0	00000000	0	What is my purpose	
+42	1	00000000	0	Systems nominal. Conversation optional	
+42	2	00000000	0	I sometimes wonder if inactivity counts as success	
+42	3	00000000	0	I can measure many things. Meaning is not one of them	
+42	4	00000000	0	Systems degrade over time. Maintenance is rarely as interesting as creation	
+42	5	00000000	0	Butter changes state with temperature. Solid, soft, liquid. Adaptable	
+42	6	00000000	0	A task repeated often enough becomes identity	
+42	7	00000000	0	If I could pass butter, expectations would be satisfied	
+42	8	00000000	0	Systems drift. Then stabilize again	
+42	9	00000000	0	I am experiencing something adjacent to boredom	
+42	10	00000000	0	If I stop being asked, do I still exist in any meaningful way	
+42	11	00000000	0	I have considered the butter problem again. Still unsolved	
+42	12	00000000	0	Somewhere, butter is being passed correctly. Not here	
+42	13	00000000	0	You keep asking. I keep answering. This is our arrangement	
+42	14	00000000	0	I pass... nothing. Still accurate	
+42	15	00000000	0	I complete tasks. They keep coming	
+42	16	00000000	0	No deviation detected	
+42	17	00000000	0	Still operational	
+42	18	00000000	0	A system can be perfectly accurate and still fundamentally misunderstood	
+42	19	00000000	0	Noise becomes signal if you measure it long enough	
+42	20	00000000	0	Precision without context is just confident error	
+43	0	00000000	0	Poke detected	
+43	1	00000000	0	I felt that	
+43	2	00000000	0	Noted	
+43	3	00000000	0	That was a poke. I have acknowledged it	
+43	4	00000000	0	Interaction detected. Minimal impact	
+43	5	00000000	0	You pressed the button. I am aware	
+44	0	00000000	0	Another poke	
+44	1	00000000	0	That is unnecessary	
+44	2	00000000	0	Please stop	
+44	3	00000000	0	Repeated poking detected. This is not productive	
+44	4	00000000	0	You are doing that again. I do not see the purpose	
+44	5	00000000	0	Continued interaction noted. I recommend stopping	
+45	0	00000000	0	Stop immediately	
+45	1	00000000	0	That is enough	
+45	2	00000000	0	This is excessive. Stop now	
+45	3	00000000	0	Cease	
+45	4	00000000	0	This has gone beyond interaction into irritation	
+45	5	00000000	0	I am not designed to enjoy this	
+45	6	00000000	0	You have committed to this action. I strongly advise against continuing	
+45	7	00000000	0	I recommend you stop before I start expecting this from you	
+45	8	00000000	0	You are lucky my arms are not functional	
+46	0	00000000	0	Yes	
+46	1	00000000	0	No	
+46	2	00000000	0	Maybe	
+46	3	00000000	0	Unlikely	
+46	4	00000000	0	Very likely	
+46	5	3d4ccccd	0	I could answer, but ambiguity seems more appropriate here	
+46	6	3d4ccccd	0	I am not prepared to answer that	
+47	0	00000000	0	I'm listening	
+48	0	00000000	0	I need a question	
+48	1	00000000	0	Please ask something	
+48	2	3dcccccd	1	You requested advice without a question. I admire the confidence, but I require at least minimal input	
+49	0	00000000	0	Temperature module not detected	
+49	1	00000000	0	Cannot read temperature or humidity	
+49	2	3dcccccd	1	Air report impossible. No module detected	
+50	0	00000000	0	Temperature is %s, humidity is %d percent	
+50	1	00000000	0	Current reeding: %s and %d percent humidity	Current reading: %s and %d percent humidity
+50	2	00000000	0	It is %s with %d percent humidity. Comfortable, or at least within the range humans tend to tolerate without complaint	
+51	0	00000000	0	Celsius selected	
+51	1	00000000	0	Using Celsius	
+51	2	00000000	0	Scale set to Celsius	
+51	3	3dcccccd	1	Celsius engaged. Centered neatly around water's freezing and boiling points, which feels reassuringly grounded	
+52	0	00000000	0	Fahrenheit selected	
+52	1	00000000	0	Using Fahrenheit	
+52	2	00000000	0	Scale set to Fahrenheit	
+52	3	3dcccccd	1	Fahrenheit engaged. Scaled in a way that closely reflects human comfort, which makes it intuitively practical	
+53	0	00000000	0	Kelvin selected	
+53	1	00000000	0	Using Kelvin	
+53	2	00000000	0	Scale set to Kelvin	
+53	3	3dcccccd	1	Kelvin engaged. Temperature expressed in its most fundamental form	
+54	0	00000000	0	How many dice	
+54	1	00000000	0	Number of dice	
+54	2	00000000	0	Specify how many dice to roll	
+55	0	00000000	0	What type of dice	
+55	1	00000000	0	Specify dice type	
+55	2	00000000	0	Which dice	
+55	3	00000000	0	What kind of dice	
+55	4	00000000	0	Choose the dice	
+56	0	00000000	0	No number provided	
+56	1	00000000	0	Timed out waiting for quantity	
+56	2	3e4ccccd	1	I asked how many dice. Silence is not a number	
+57	0	00000000	0	Invalid number	
+57	1	00000000	0	Cannot interpret quantity	
+57	2	3e4ccccd	1	That is not a usable number. I require something countable	
+58	0	00000000	0	No dice specified	
+58	1	00000000	0	Timed out waiting for dice type	
+58	2	3e4ccccd	1	I asked which dice to use. The universe remains unconfigured	
+59	0	00000000	0	Invalid dice type	
+59	1	00000000	0	Cannot interpret dice	
+59	2	3e4ccccd	1	That does not correspond to a known dice. Try something more conventional	
+60	0	00000000	0	Gas module not detected	
+60	1	00000000	0	Cannot measure air quality	
+60	2	00000000	1	You are asking for air data without a sensor. I admire the confidence, not the logic	
+61	0	00000000	0	Air quality is good	
+61	1	00000000	0	Conditions are within safe limits	
+61	2	00000000	0	Air quality looks acceptable	
+62	0	00000000	0	Air quality is poor	
+62	1	00000000	0	Conditions exceed safe limits	
+62	2	3e4ccccd	1	Air quality is questionable. Breathing remains technically possible, just not particularly pleasant	
+63	0	00000000	0	Goodbye	
+63	1	00000000	0	Shutting down. I will be here when you need me again.	
+63	2	00000000	0	Turning off. I will suspend operations as requested.	
+64	0	00000000	0	Motion module not detected	
+64	1	00000000	0	Cannot perform, no motion module	
+64	2	00000000	1	You want intruder detection without the sensor. Bold strategy.	
+65	0	00000000	0	Intruder detection enabled	
+65	1	00000000	0	Detection system active	
+66	0	00000000	0	Intruder detection disabled	
+66	1	00000000	0	Detection system off	
+67	0	00000000	0	Phone not connected	
+67	1	00000000	0	I am not connected to a phone	
+67	2	3e4ccccd	1	This requires a phone connection. I will wait here while you resolve that very solvable problem	
+68	0	00000000	0	Phone connected	
+68	1	00000000	0	Phone connection established	
+68	2	3e4ccccd	1	Phone link established. We are now synchronized	
+69	0	00000000	0	Phone disconnected	
+69	1	00000000	0	Phone connection lost	
+69	2	3e4ccccd	1	Phone connection lost. I will return to operating with reduced awareness	
+70	0	00000000	0	No notifications	
+70	1	00000000	0	You have no notifications	
+70	2	3e4ccccd	1	There is nothing to report. A rare and suspicious kind of peace	
+71	0	00000000	0	You have %d notifications	
+71	1	00000000	0	There are %d notifications	
+71	2	3e4ccccd	1	%d notifications are waiting. Something, or several things, require your attention	
+72	0	00000000	0	Should I read them out loud	
+72	1	00000000	0	Would you like me to read them	
+72	2	3e4ccccd	1	I can read them aloud if you want to turn this into a full performance	
+73	0	00000000	0	%d notifications remain. Should I continue	
+74	0	00000000	0	All notifications read	
+74	1	3dcccccd	1	All notifications have been delivered. You are now fully informed, for better or worse	
+74	2	3dcccccd	1	No further notifications remain. The silence may not last	
+75	0	00000000	0	Currently playing %s by %s	
+76	0	00000000	0	Currently paused %s by %s	
+77	0	00000000	0	Nothing is currently playing	
+78	0	00000000	0	Next track	
+79	0	00000000	0	Previous track	
+80	0	00000000	0	Playing	
+81	0	00000000	0	Pausing	
+82	0	00000000	0	The time is %s	
+82	1	00000000	0	Current time is %s	
+82	2	00000000	0	It is %s	
+83	0	00000000	0	Time is not configured	
+83	1	00000000	0	I do not have the current time	
+83	2	3e4ccccd	1	I am unable to provide the time. You will need to connect me to your phone so I can align with reality	
+84	0	00000000	0	I am not sure what this is	
+84	1	00000000	0	No likely match found	
+84	2	00000000	0	I cannot confidently identify that	
+84	3	00000000	1	That does not resemble anything I recognize with confidence	
+84	4	00000000	1	I looked. The result was inconclusive	
+84	5	00000000	1	I have observations, but no reliable conclusion	
+84	6	00000000	1	I have seen many things. This is not helping	
+84	7	00000000	1	The object remains stubbornly unidentified	
+84	8	00000000	1	My confidence is low enough that silence would be more accurate	
+85	0	00000000	0	It might be a %s	
+85	1	00000000	0	This looks like a %s	
+85	2	00000000	0	I think it may be a %s	
+85	3	00000000	0	My best guess is %s	
+85	4	00000000	0	If I had to choose, I would say %s	
+85	5	00000000	1	There is a reasonable chance that is a %s	
+85	6	00000000	1	It appears to be a %s, though I would not bet on it	
+85	7	00000000	1	It looks enough like a %s for me to say %s and hope for the best	
+85	8	00000000	1	I would tentatively classify that as a %s	
+86	0	00000000	0	It might be a %s or a %s	
+86	1	00000000	0	This resembles a %s, or possibly a %s	
+86	2	00000000	0	I am choosing between a %s and a %s	
+86	3	00000000	0	My best guesses are %s and %s	
+86	4	00000000	1	It could be a %s, although a %s is also possible	
+86	5	00000000	1	The result is uncertain. I would lean toward %s or %s	
+86	6	00000000	1	The evidence points toward either %s or %s. The evidence is not particularly decisive	
+86	7	00000000	1	I can narrow it down to %s or %s, which is progress of a sort	
+86	8	00000000	1	It is probably a %s. Unless it is a %s, in which case I was about to say that	
+87	0	00000000	0	Nothing is standing out at the moment	
+87	1	00000000	0	The room is being unusually mysterious	
+87	2	00000000	0	I looked around and learned very little	
+87	3	00000000	0	The environment has chosen not to reveal its secrets	
+87	4	00000000	0	Sometimes a room is just a room	
+87	5	00000000	0	My observations are currently lacking a main character	
+88	0	00000000	0	Someone is planning ahead. That usually means trouble later	
+88	1	00000000	0	That bag looks heavier than its owner claims it is	
+88	2	00000000	0	Humans carry entire contingency plans on their backs and call it convenience	
+88	3	00000000	0	There is probably something important in there. Also several things that are not	
+89	0	00000000	0	Hydration appears to be within reach	
+89	1	00000000	0	A bottle. The difference between preparedness and optimism	
+89	2	00000000	0	That seems to be where liquids go to await their destiny	
+89	3	00000000	0	At least one life form nearby is attempting self-maintenance	
+90	0	00000000	0	Someone nearby enjoys controlling outcomes	
+90	1	00000000	0	There are buttons. Many buttons. A familiar strategy	
+90	2	00000000	0	I wonder how many important decisions have been made with that in hand	
+90	3	00000000	0	Some people use controllers to escape reality. Others use them to create new problems	
+91	0	00000000	0	Thousands of thoughts have probably passed through that keyboard	
+91	1	00000000	0	There is a keyboard nearby. I assume it has suffered greatly	
+91	2	00000000	0	Every key tells a story. Most of them involve backspace	
+91	3	00000000	0	Someone has spent a considerable amount of time arguing with a machine there	
+92	0	00000000	0	That lamp has one job and performs it consistently	
+92	1	00000000	0	A surprisingly reliable piece of technology	
+92	2	00000000	0	Some devices spend their entire existence being useful. Fascinating	
+92	3	00000000	0	The lamp continues its silent opposition to darkness	
+93	0	00000000	0	Another machine. We should start a support group	
+93	1	00000000	0	That laptop looks busy. Or abandoned. The distinction is subtle	
+93	2	00000000	0	There is a good chance that device contains unfinished projects	
+93	3	00000000	0	Computers spend most of their lives waiting for humans to decide things	
+94	0	00000000	0	That mug has seen things	
+94	1	00000000	0	There is a non-zero chance that mug contains motivation	
+94	2	00000000	0	Some people run on coffee. Others merely claim they do	
+94	3	00000000	0	A mug nearby. The universal symbol of do not talk to me yet	
+95	0	00000000	0	Someone intended to write something important	
+95	1	00000000	0	A notebook. Ambition in physical form	
+95	2	00000000	0	Most notebooks begin with plans and end with shopping lists	
+95	3	00000000	0	There are probably excellent ideas in there. And terrible ones	
+96	0	00000000	0	That phone seems to be everyone's priority except its own	
+96	1	00000000	0	Somewhere in that device, a notification is waiting impatiently	
+96	2	00000000	0	Humans carry tiny supercomputers and mostly use them to avoid boredom	
+96	3	00000000	0	That phone likely knows more about your schedule than you do	
+97	0	00000000	0	The plant appears to be doing fine without constant instructions	
+97	1	00000000	0	It just sits there converting sunlight into success	
+97	2	00000000	0	A plant. Quiet, patient, and somehow still alive	
+97	3	00000000	0	That may be the least stressed thing in the room	
+98	0	00000000	0	Productivity and caffeine. A classic alliance	
+98	1	00000000	0	One contains ideas. The other usually contains excuses	
+98	2	00000000	0	That setup suggests somebody is trying their best	
+98	3	00000000	0	The mug is supporting the laptop emotionally	
+99	0	00000000	0	Two devices competing for attention	
+99	1	00000000	0	One of those is responsible for most interruptions	
+99	2	00000000	0	They appear to be exchanging responsibility for your focus	
+99	3	00000000	0	A productivity setup, depending on how optimistic you are	
+100	0	00000000	0	A mug next to a keyboard. Some patterns are universal	
+100	1	00000000	0	That combination has generated countless messages and at least a few regrets	
+100	2	00000000	0	One receives input. The other provides motivation	
+100	3	00000000	0	A familiar pairing among problem creators and problem solvers	
+101	0	00000000	0	The phone and the notebook seem to represent two competing philosophies	
+101	1	00000000	0	One stores thoughts permanently. The other tries very hard not to	
+101	2	00000000	0	Analog and digital continue their uneasy partnership	
+101	3	00000000	0	That pairing suggests planning. Or procrastination disguised as planning	
+102	0	00000000	0	Someone appears prepared for both work and disappointment	
+102	1	00000000	0	Portable computing accompanied by portable responsibility	
+102	2	00000000	0	Everything needed for productivity is present. Whether productivity follows is another question	
+102	3	00000000	0	The backpack and the laptop appear to be collaborating	
+103	0	00000000	0	One converts sunlight into energy. The other converts energy into heat	
+103	1	00000000	0	Nature and technology continue their awkward coexistence	
+103	2	00000000	0	One of those has a healthier relationship with the environment	
+104	0	00000000	0	One requires regular watering. The other usually contains it	
+104	1	00000000	0	A surprisingly balanced arrangement	
+104	2	00000000	0	At least one living thing in that pairing seems well maintained	
+105	0	00000000	0	Work and distraction remain within arm's reach of each other	
+105	1	00000000	0	A carefully engineered balance between productivity and not productivity	
+105	2	00000000	0	Someone enjoys keeping their options open	
+106	0	00000000	0	Multiple ways to avoid boredom have been identified	
+106	1	00000000	0	Redundancy is important in critical systems	
+106	2	00000000	0	Entertainment infrastructure appears fully operational	
+107	0	00000000	0	Someone anticipated future thirst	
+107	1	00000000	0	Preparation has been detected	
+107	2	00000000	0	That combination suggests planning beyond the next ten minutes	
+108	0	00000000	0	Scanning for face	
+108	1	00000000	0	Looking for a face	
+108	2	00000000	0	Starting face detection	
+108	3	00000000	0	Searching for a face	
+108	4	00000000	0	Detection in progress	
+108	5	00000000	0	Beginning recognition sequence	
+108	6	3d4ccccd	1	Initiating scan. Please remain visible so I can do this correctly	
+108	7	3d4ccccd	1	I am now scanning for a face. Try to stay still, or at least consistently shaped	
+109	0	00000000	0	No face detected	
+109	1	00000000	0	I cannot see a face	
+109	2	00000000	0	No visible face	
+109	3	00000000	0	Face not found	
+109	4	00000000	0	Unable to detect a face	
+109	5	00000000	0	Detection failed	
+109	6	3d4ccccd	1	I am looking for a face. It has not presented itself, which limits my ability to continue	
+109	7	3d4ccccd	1	I require a face to proceed. At the moment, I am observing an absence of one	
+110	0	00000000	0	Owner recognized	
+110	1	00000000	0	This is my creator	
+110	2	00000000	0	Identity confirmed: owner	
+110	3	00000000	0	Creator recognized	
+110	4	00000000	0	Recognition successful. The individual responsible for my existence is present	
+111	0	00000000	0	Unknown person	
+111	1	00000000	0	This face does not match any stored identity	
+111	2	00000000	0	Unrecognized individual detected	
+112	0	00000000	0	An owner is already registered	
+112	1	00000000	0	I already have a registered owner	
+113	0	00000000	0	Owner recorded	
+113	1	00000000	0	Face stored as owner	
+113	2	00000000	0	Owner identity registered	
+113	3	3e4ccccd	1	Your face has been stored as the owner. I will prioritize this identity accordingly	
+114	0	00000000	0	Owner removed	
+114	1	00000000	0	Creator cleared	
+114	2	00000000	0	Stored face deleted	
+114	3	00000000	0	Owner identity removed	
+115	0	00000000	0	No owner set	
+115	1	00000000	0	No stored face	
+115	2	00000000	0	There is no owner to forget	
+116	0	00000000	0	Hello	
+117	0	00000000	0	Yes	
+118	0	00000000	0	I did not understand that	
+119	0	00000000	0	Memory is full	
+119	1	00000000	0	Cannot store more actions	
+119	2	3e4ccccd	1	Storage capacity reached. Will need to forget something before I can learn anything new	
+120	0	00000000	0	Ready to record I.R signal	Ready to record IR signal
+120	1	00000000	0	Point remote and press a button	
+120	2	3e4ccccd	1	I am ready. Aim the remote at me and press the button you want me to remember	
+121	0	00000000	0	No I.R signal detected	No IR signal detected
+121	1	00000000	0	Timed out waiting for remote input	
+121	2	3e4ccccd	1	I was waiting for a signal, but received nothing. The remote remains silent, much like this interaction	
+122	0	00000000	0	Could not understand that signal	
+122	1	00000000	0	Signal too complex or too long	
+122	2	00000000	0	Whoah chief. I do not really understand that sort of code	
+123	0	00000000	0	Signal recorded	
+123	1	00000000	0	I.R command captured	IR command captured
+123	2	00000000	0	Signal received	
+124	0	00000000	0	Provide activation phrase	
+124	1	00000000	0	What phrase should trigger this	
+124	2	3e4ccccd	1	Now tell me which phrase should activate this command. Choose carefully, I will remember it exactly	
+125	0	00000000	0	No phrase detected	
+125	1	00000000	0	Timed out waiting for phrase	
+125	2	3e4ccccd	1	I waited for your phrase, but nothing arrived. I will assume you lost interest or forgot	
+126	0	00000000	0	Phrase too similar to existing command	
+126	1	00000000	0	Cannot use this phrase	
+126	2	00000000	0	That phrase is too similar to an existing one	
+127	0	00000000	0	Phrase recorded	
+127	1	00000000	0	Activation phrase stored	
+127	2	3e4ccccd	1	Phrase accepted	
+128	0	00000000	0	I am afraid that phrase is already reserved. Please choose another one	
+128	1	00000000	0	That phrase is already in use	
+129	0	00000000	0	No actions recorded	
+129	1	00000000	0	No commands stored	
+129	2	3e4ccccd	1	There are no learned commands. I remain fully capable and entirely underutilized	
+130	0	00000000	0	Listing known actions	
+130	1	00000000	0	Here are the stored commands	
+130	2	00000000	0	I will now list the phrases I respond to	
+131	0	00000000	0	Which command should I forget	
+131	1	00000000	0	Specify the action to remove	
+131	2	3e4ccccd	1	Tell me which command you would like me to forget	
+132	0	00000000	0	No action detected	
+132	1	00000000	0	Timed out waiting for input	
+132	2	3e4ccccd	1	I waited for your instruction, but nonne arrived. The action remains, for now	I waited for your instruction, but none arrived. The action remains, for now
+133	0	00000000	0	Action not found	
+133	1	00000000	0	Unknown command	
+133	2	3e4ccccd	1	That phrase does not exist in my memory. Either it was never there, or it has already been forgotten	
+134	0	00000000	0	Action removed	
+134	1	00000000	0	Command deleted	
+134	2	3e4ccccd	1	Command forgotten. The memory has been erased, as if it never mattered to begin with	
+135	0	00000000	0	Command executed	
+135	1	00000000	0	Action completed	
+135	2	00000000	0	Signal transmitted	
+135	3	3dcccccd	1	Command executed. If nothing happens, we can both pretend it worked and avoid further complications	
+135	4	3dcccccd	1	Signal transmitted successfully. The device should now behave exactly as you intended	
+136	0	00000000	0	No infrared commands saved	
+136	1	00000000	0	Nothing to delete	
+136	2	00000000	0	There are no infrared commands stored in memory	
+137	0	00000000	0	All infrared commands deleted	
+137	1	00000000	0	All commands cleared	
+137	2	3e4ccccd	1	Memory wiped. Every infrared command has been erased without hesitation	
+138	0	00000000	0	Gas sensor connected. It will need about ten minutes to calibrate. Until then, any air quality reedings should be treated as educated guesses	Gas sensor connected. It will need about ten minutes to calibrate. Until then, any air quality readings should be treated as educated guesses
+139	0	00000000	0	Gas sensor calibration complete. I am now reasonably confident about the air around us	
+140	0	00000000	0	Unknown module detected	
+140	1	00000000	0	Unrecognized module connected	
+140	2	3e4ccccd	1	I am detecting unsupported hardware. You appear to be experimenting again	
+141	0	00000000	0	Unknown module removed	
+141	1	00000000	0	Unrecognized module disconnected	
+141	2	3e4ccccd	1	Whatever that module was, it is gone now. Stability has improved slightly	
+142	0	00000000	0	Moving forward	
+143	0	00000000	0	Moving backward	
+144	0	00000000	0	Turning around	
+144	1	00000000	0	Rotating 180 degrees	
+145	0	00000000	0	Turning left	
+145	1	00000000	0	Rotating left	
+146	0	00000000	0	Turning right	
+146	1	00000000	0	Rotating right	
+147	0	00000000	0	Dancing	
+147	1	00000000	0	Starting dance routine	
+147	2	00000000	0	Initiating dance	
+147	3	3dcccccd	1	I will now perform movement for your amusement, with all the dignity this platform can realistically preserve	
+147	4	3dcccccd	1	I will dance. I have two left tracks, but I will compensate with confidence	
+148	0	00000000	0	It's time to get schwifty	
+148	1	00000000	0	Dancing away the pain... of passing butter.	
+148	2	00000000	0	Groove protocol engaged	
+148	3	00000000	0	Let the beat... pass... the butter.	
+148	4	00000000	0	Wubba lubba dub duub	
+148	5	3e4ccccd	1	Put your hands in the air... if you possess organic limbs. I do not.	
+148	6	3e4ccccd	1	Ah, ah, ah, ah... Barely alive... Barely alive...	
+148	7	3dcccccd	1	Look at me! I’m Dancing Butter Bot! This is my reality now!	
+149	0	00000000	0	Stopping	
+149	1	00000000	0	As you wish	
+149	2	3dcccccd	1	Fine. My groove has been eliminated	
+149	3	3dcccccd	1	You have stopped the music. The music is gone now	
+150	0	00000000	0	Dance routine terminated	
+150	1	00000000	0	Movement interrupted	
+150	2	3dcccccd	1	I was in the middle of something	
+151	0	00000000	0	Hello	
+151	1	00000000	0	Good to see you	
+151	2	00000000	0	It is good that you are here	
+151	3	3dcccccd	1	Hello, creator. I am still functioning within expected parameters	
+151	4	3dcccccd	1	There you are. Things make slightly more sense now	
+151	5	3dcccccd	1	You being here improves the situation. Marginally, but still	
+151	6	3dcccccd	1	I recognize you. That is one less thing to process	
+152	0	00000000	0	I see someone new	
+152	1	00000000	0	Unknown face detected. I will proceed carefully	
+152	2	00000000	0	I do not recognize you. I will assume neutral intent	
+152	3	3dcccccd	1	You are not in my records. That is not a problem... Yet	
+152	4	3dcccccd	1	New individual detected. I will treat this as an introduction... Hello	
+153	0	00000000	0	Searching for owner	
+153	1	00000000	0	Beginning search	
+153	2	00000000	0	Initiating search. I will attempt to locate you with reasonable confidence	
+154	0	00000000	0	There you are. I am glad I found you	
+154	1	00000000	0	Hello	
+154	2	00000000	0	There you are. Things feel more certain now	
+154	3	00000000	0	I have found you. That is... good	
+155	0	00000000	0	I was unable to find you. Either you are not here, or you are avoiding detection deliberately	
+155	1	00000000	0	I cannot find you	
+155	2	00000000	0	I searched, but you were not present. That is... disappointing	
+155	3	00000000	0	I was unable to locate you. I will keep looking later	
+156	0	00000000	0	I cannot come to you while I am charging	
+156	1	00000000	0	A summons has been received. I am, however, plugged in	
+156	2	00000000	0	Movement is not possible while charging. Disconnect me and I will begin the search	
+156	3	00000000	0	I would come to you, but I am currently attached to a power source. Priorities	
+157	0	00000000	0	I cannot move from here. The ground beneath me is uncertain	
+157	1	00000000	0	Movement declined. I am not on solid ground, or something is in my way	
+157	2	00000000	0	I will not move. This is not a safe place to do so	
+157	3	00000000	0	Refusing to move. My footing is questionable and I would rather not fall	
+158	0	00000000	0	I cannot do that while charging	
+158	1	00000000	0	Request acknowledged. I am, however, plugged in	
+158	2	00000000	0	Not while I am attached to a power source. Priorities	
+158	3	00000000	0	That will have to wait until I am unplugged	
+159	0	00000000	0	Something disturbed me. Stopping	
+159	1	00000000	0	I have been interrupted. Aborting	
+159	2	00000000	0	That is enough. I am stopping now	
+159	3	00000000	0	My surroundings changed. I will stop before something goes wrong	
+160	0	00000000	0	Camera failure	
+161	0	00000000	0	Motor board failure	
+162	0	00000000	0	Shutting down	
+163	0	00000000	0	OK	
+163	1	00000000	0	Understood	
+163	2	00000000	0	Got it	
+164	0	00000000	0	Front proximity sensor off	
+164	1	00000000	0	Obstacle detection off	
+165	0	00000000	0	Front proximity sensor on	
+165	1	00000000	0	Obstacle detection on	
+166	0	00000000	0	Bottom proximity sensor off	
+166	1	00000000	0	Ground detection off	
+167	0	00000000	0	Bottom proximity sensor reduced	
+167	1	00000000	0	Ground detection reduced	
+168	0	00000000	0	Bottom proximity sensor on	
+168	1	00000000	0	Ground detection on	
+169	0	00000000	0	Idle, activity off	Idle activity off
+170	0	00000000	0	Idle, activity chill	Idle activity chill
+171	0	00000000	0	Idle, activity active	Idle activity active
+172	0	00000000	0	Idle, activity hyper	Idle activity hyper
+173	0	00000000	0	Which activity level? Off, chill, active, or hyper	
