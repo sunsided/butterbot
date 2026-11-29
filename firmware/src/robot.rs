@@ -40,6 +40,7 @@ use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
+use butterbot_behaviour::idle::{self, Activity};
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
@@ -170,6 +171,17 @@ fn random() -> u32 {
     let number = unsafe { sys::esp_random() };
 
     number & RANDOM_MAX
+}
+
+/// The payload of a message about objects the robot sees (`WhatsThisData` and
+/// `ObserveData` of the C++ firmware): the phrase, its wording, how many objects, and the
+/// first two.
+fn objects_message(phrase: Phrase, wording: u8, seen: &[Class]) -> [u8; 6] {
+    let class = |at: usize| seen.get(at).map_or(0, |&class| class as u8);
+    let [low, high] = (phrase as u16).to_le_bytes();
+    let count = u8::try_from(seen.len()).unwrap_or(u8::MAX);
+
+    [low, high, wording, count, class(0), class(1)]
 }
 
 /// What the behaviour asks of the voice thread.
@@ -348,6 +360,10 @@ pub struct Robot {
     modules: Receiver<modules::Event>,
     /// What happens to the robot off the ground.
     motions: Receiver<Motion>,
+    /// How often the robot does something on its own.
+    activity: Activity,
+    /// When the robot next does something on its own, if ever.
+    next_routine: Option<Instant>,
     /// The lights of the LED module.
     module_lights: ModuleLights,
     /// The I²C bus of the module connector.
@@ -405,6 +421,8 @@ impl Robot {
             clock: parts.clock,
             modules: parts.modules,
             motions: parts.motions,
+            activity: Activity::default(),
+            next_routine: None,
             module_lights: parts.module_lights,
             module_bus: parts.module_bus,
             plugged: None,
@@ -435,6 +453,8 @@ impl Robot {
 
     /// Runs the behaviour until the link is gone, which does not happen in practice.
     pub fn run(&mut self) {
+        self.schedule_routine();
+
         loop {
             if let Some(event) = self.pending.pop_front() {
                 self.on_event(&event);
@@ -468,6 +488,11 @@ impl Robot {
                 && let Ok(motion) = self.motions.try_recv()
             {
                 self.moved(motion);
+            }
+
+            if self.state == State::Idle && self.next_routine.is_some_and(|at| Instant::now() >= at)
+            {
+                self.own_routine();
             }
 
             let network_lost = self
@@ -530,6 +555,8 @@ impl Robot {
             .try_iter()
             .filter(|event| !stale(event))
             .collect();
+
+        self.schedule_routine();
 
         // What happened to the robot while it was busy is stale as well.
         self.motions.try_iter().for_each(drop);
@@ -885,10 +912,7 @@ impl Robot {
         let second = seen.get(1).map_or(first, |class| class.name());
         let text = fill(text, &[&first, &second]);
 
-        let class = |at: usize| seen.get(at).map_or(0, |&class| class as u8);
-        let [low, high] = (phrase as u16).to_le_bytes();
-        let count = u8::try_from(seen.len()).unwrap_or(u8::MAX);
-        let message = [low, high, number, count, class(0), class(1)];
+        let message = objects_message(phrase, number, &seen);
 
         self.tell(Action::Scenario(Scenario::WhatsThis), &message);
         self.play([Sound::Speech(text)]);
@@ -963,6 +987,58 @@ impl Robot {
             self.tell(Action::Scenario(scenario), &scale.message(number));
             self.play([Sound::Speech(text.into())]);
         }
+    }
+
+    /// Sets the time at which the robot next does something on its own.
+    fn schedule_routine(&mut self) {
+        // shortcut: the pause starts over whenever the robot becomes idle, and is always
+        // random; the C++ firmware uses the shortest pause after a command. Also, the
+        // activity is not a setting yet.
+        let pause = self.activity.pause_ms(random());
+
+        self.next_routine = pause.map(|pause| Instant::now() + Duration::from_millis(pause.into()));
+    }
+
+    /// Does something on the robot's own account: rambles, or comments on what it sees.
+    fn own_routine(&mut self) {
+        let routine = idle::Routine::pick(random(), self.base.is_unplugged());
+
+        log::info!("on its own: {routine:?}");
+
+        match routine {
+            Some(idle::Routine::Ramble) => self.ramble(),
+            Some(idle::Routine::Observe) => self.observe(),
+            // shortcut: the routines in which the robot drives are not ported, so it does
+            // nothing instead.
+            Some(idle::Routine::Wander | idle::Routine::Person) | None => {}
+        }
+
+        self.become_idle();
+    }
+
+    /// Says something, and tells the controller.
+    fn ramble(&mut self) {
+        if let Some((number, text)) = self.wording(Phrase::Ramble) {
+            self.tell(Action::Idle(Idle::Ramble), &[number]);
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Comments on what is in front of the camera, and tells the controller.
+    fn observe(&mut self) {
+        let seen = self.look_for_objects();
+        let phrase = idle::observation(&seen);
+
+        log::info!("observes: {seen:?}");
+
+        let Some((number, text)) = self.wording(phrase) else {
+            return;
+        };
+
+        let message = objects_message(phrase, number, &seen);
+
+        self.tell(Action::Idle(Idle::Observe), &message);
+        self.play([Sound::Speech(text.into())]);
     }
 
     /// Complains about what happened to the robot, and tells the controller.

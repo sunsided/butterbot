@@ -5,7 +5,7 @@
 //! same thread collects what the base board reports.
 
 use crate::threads::with_external_stacks;
-use butterbot_base_board::{BaseBoard, Event, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
+use butterbot_base_board::{BaseBoard, ChargingState, Event, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::i2c::I2cDriver;
@@ -132,6 +132,22 @@ impl Base {
     /// Stops the motors.
     pub fn stop(&self) {
         self.set_speeds(0, 0);
+    }
+
+    /// Whether the robot is off the charger. If the base board does not answer, it counts
+    /// as off the charger, as in the C++ firmware.
+    #[must_use]
+    pub fn is_unplugged(&self) -> bool {
+        let mut board = self
+            .shared
+            .board
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        !matches!(
+            board.charging_state(),
+            Ok(ChargingState::Charging | ChargingState::Full)
+        )
     }
 
     /// Makes the base board report when one of its distance sensors sees something else,

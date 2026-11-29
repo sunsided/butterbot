@@ -13,6 +13,7 @@ pub mod button;
 pub mod climate;
 pub mod clock;
 pub mod dice;
+pub mod idle;
 pub mod light;
 pub mod lights;
 pub mod listen;
