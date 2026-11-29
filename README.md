@@ -48,7 +48,7 @@ themselves becomes Rust.
 | 2 | Audio out: clips, speech synthesis, effects | Done |
 | 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
 | 4 | Bluetooth: controller link and phone services | Controller link done: the stock controller drives the robot. The service for the Android app answers a test peer, not yet the app. Not ported: the Apple services (notifications, media, time), messages about what the robot does |
-| 5 | Vision: camera, faces, objects | Started: the camera delivers pictures. Open: the picture on the controller, faces, objects |
+| 5 | Vision: camera, faces, objects | Started: the camera works and the stock controller shows its picture during remote control. Open: faces, objects |
 | 6 | Behaviour: state machine and routines | Open |
 
 ## Getting started
