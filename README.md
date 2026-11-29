@@ -14,7 +14,7 @@ it does not replace the stock firmware yet.
 
 | Path | What |
 |---|---|
-| [`crates/`](crates) | Register maps and drivers for the board's I²C chips. `no_std`, tested on the host. |
+| [`crates/`](crates) | Register maps and drivers for the board's I²C chips (`no_std`), plus the hardware-free parts of the firmware: audio decoding and effects, voice command table and matching. Tested on the host. |
 | [`firmware/`](firmware) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
 | [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
 | [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
@@ -45,8 +45,8 @@ themselves becomes Rust.
 | 0a | ESP-IDF build with esp-sr; microphones into voice activity detection | Done: runs on the robot, detects speech |
 | 0b | Bluetooth: GATT server and client with bonding | Done: bonds with a Linux host, bond survives a reset |
 | 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Done |
-| 2 | Audio out: clips, speech synthesis, effects | Clips, speech with compressor and reverb, and a playback queue run on the robot; listening check of the queue open |
-| 3 | Voice in: commands and phrase matching | Open |
+| 2 | Audio out: clips, speech synthesis, effects | Done |
+| 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
 | 4 | Bluetooth: controller link and phone services | Open |
 | 5 | Vision: camera, faces, objects | Open |
 | 6 | Behaviour: state machine and routines | Open |
@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```

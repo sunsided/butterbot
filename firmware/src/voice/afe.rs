@@ -47,6 +47,33 @@ pub enum VoiceActivity {
     Speech,
 }
 
+/// One block of processed audio from the front end.
+#[derive(Debug, Clone, Copy)]
+pub struct Block<'a> {
+    /// The voice activity in this block.
+    pub activity: VoiceActivity,
+    /// The processed audio: 16 kHz, mono.
+    pub samples: &'a [i16],
+    /// Audio from before this block that the voice activity detection held back while it
+    /// decided that speech began. Empty except in the first block of an utterance.
+    pub speech_onset: &'a [i16],
+}
+
+/// Views a buffer of esp-sr as samples.
+///
+/// # Safety
+///
+/// `data` must be null or valid for `bytes` bytes for the lifetime `'a`.
+unsafe fn samples<'a>(data: *const i16, bytes: core::ffi::c_int) -> &'a [i16] {
+    match usize::try_from(bytes) {
+        // SAFETY: see the contract above.
+        Ok(bytes) if !data.is_null() => unsafe {
+            core::slice::from_raw_parts(data, bytes / size_of::<i16>())
+        },
+        _ => &[],
+    }
+}
+
 /// A running esp-sr audio front end.
 pub struct Afe {
     /// The function table of the front end implementation esp-sr picked for the config.
@@ -97,6 +124,11 @@ impl Afe {
 
     /// The number of samples [`feed`](Self::feed) takes: one chunk of every input channel,
     /// interleaved.
+    ///
+    /// # Panics
+    ///
+    /// Panics if esp-sr breaks its own contract: a missing function or a negative size.
+    #[must_use]
     pub fn feed_len(&self) -> usize {
         let chunk = self
             .iface
@@ -131,7 +163,21 @@ impl Afe {
     ///
     /// Returns `None` if esp-sr reports an error, for example because nothing was fed for
     /// two seconds.
+    #[must_use]
     pub fn fetch(&self) -> Option<VoiceActivity> {
+        self.fetch_with(|block| block.activity)
+    }
+
+    /// Waits for the next block of processed audio and hands it to `use_block`.
+    ///
+    /// The block is only valid until the next fetch, hence the closure. Returns `None`
+    /// without calling it if esp-sr reports an error, for example because nothing was fed
+    /// for two seconds.
+    ///
+    /// # Panics
+    ///
+    /// Panics if esp-sr provides no fetch function, which would break its contract.
+    pub fn fetch_with<R>(&self, use_block: impl FnOnce(&Block<'_>) -> R) -> Option<R> {
         let fetch = self.iface.fetch.expect("AFE without fetch");
 
         // SAFETY: `data` is the live instance. The result points into the instance and is
@@ -142,11 +188,40 @@ impl Afe {
             return None;
         }
 
-        Some(if result.vad_state == esp_sr::vad_state_t_VAD_SPEECH {
+        let activity = if result.vad_state == esp_sr::vad_state_t_VAD_SPEECH {
             VoiceActivity::Speech
         } else {
             VoiceActivity::Silence
-        })
+        };
+
+        // SAFETY: esp-sr gives both buffers with their sizes in bytes; they stay valid
+        // until the next fetch, which cannot happen while the block is borrowed here.
+        let (samples, speech_onset) = unsafe {
+            (
+                samples(result.data, result.data_size),
+                samples(result.vad_cache, result.vad_cache_size),
+            )
+        };
+
+        Some(use_block(&Block {
+            activity,
+            samples,
+            speech_onset,
+        }))
+    }
+
+    /// Drops the audio that waits inside the front end, so that the next fetch returns
+    /// fresh audio. Call it only while nothing feeds or fetches.
+    pub fn reset(&self) {
+        if let Some(reset) = self.iface.reset_buffer {
+            // SAFETY: `data` is the live instance.
+            unsafe { reset(self.data.as_ptr()) };
+        }
+    }
+
+    /// The models loaded from flash, for the speech recognizer.
+    pub(super) fn models(&self) -> NonNull<esp_sr::srmodel_list_t> {
+        self.models
     }
 }
 

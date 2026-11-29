@@ -1,0 +1,249 @@
+2	0	tell me a fact	TfL Mm c FaKT	FaKT	0.300000012
+2	0	give me a fact	GgV Mm c FaKT	FaKT	0.300000012
+2	0	i want a fact	i WnNT c FaKT	FaKT	0.300000012
+2	0	do you know a fact	Do Yo Nb c FaKT	FaKT	0.300000012
+2	0	tell me something interesting	TfL Mm ScMvgl gNTRcSTgl	gNTRcSTgl	0.200000003
+2	0	hit me with a fact	hgT Mm Wgj c FaKT	FaKT	0.200000003
+2	0	drop some knowledge	DRnP ScM NnLcq	NnLcq	0.200000003
+2	0	blow my mind	BLb Mi MiND	BLb MiND	0.200000003
+2	0	teach me something new	Tmp Mm ScMvgl No	Tmp No	0.200000003
+3	0	tell me a joke	TfL Mm c qbK	qbK	0.200000003
+3	0	make a joke	MdK c qbK	qbK	0.200000003
+3	0	do you know a joke	Do Yo Nb c qbK	qbK	0.200000003
+3	0	give me a joke	GgV Mm c qbK	qbK	0.200000003
+3	0	i want a joke	i WnNT c qbK	qbK	0.200000003
+3	0	say something funny	Sd ScMvgl FcNm	FcNm	0.200000003
+3	0	make me laugh	MdK Mm LaF	LaF	0.200000003
+3	0	crack a joke	KRaK c qbK	qbK	0.200000003
+3	0	amuse me	cMYoZ Mm	cMYoZ	0.200000003
+3	0	give me some humor	GgV Mm ScM hYoMk	hYoMk	0.200000003
+4	0	pass the butter	PaS jc BcTk	BcTk	0.270000011
+4	0	give me the butter	GgV Mm jc BcTk	BcTk	0.239999995
+4	0	hand me the butter	haND Mm jc BcTk	BcTk	0.270000011
+4	0	bring the butter	BRgl jc BcTk	BcTk	0.270000011
+4	0	i need the butter	i NmD jc BcTk	BcTk	0.270000011
+4	0	butter please	BcTk PLmZ	BcTk	0.270000011
+4	0	can you pass the butter	KaN Yo PaS jc BcTk	BcTk	0.270000011
+6	0	you pass butter	Yo PaS BcTk	PaS BcTk	0.25
+5	0	you are stupid	Yo nR SToPcD	SToPcD	0.200000003
+5	0	you are useless	Yo nR YoSLcS	YoSLcS	0.200000003
+5	0	you are dumb	Yo nR DcM	DcM	0.200000003
+5	0	you are broken	Yo nR BRbKcN	BRbKcN	0.25
+5	0	you do not work	Yo Do NnT WkK	WkK	0.200000003
+5	0	you are worthless	Yo nR WkvLcS	WkvLcS	0.25
+5	0	you are bad at this	Yo nR BaD aT jgS	BaD	0.200000003
+5	0	you are terrible	Yo nR TfRcBcL	TfRcBcL	0.200000003
+5	0	what is wrong with you	WcT gZ Rel Wgj Yo	Rel	0.200000003
+5	0	you idiot	Yo gDmcT	gDmcT	0.300000012
+5	0	moron	MeRnN	MeRnN	0.200000003
+5	0	you failure	Yo FdLYk	FdLYk	0.200000003
+5	0	waste of time	WdST cV TiM	WdST	0.270000011
+5	0	you are disappointing	Yo nR DgScPuNTgl	DgScPuNTgl	0.200000003
+5	0	screw you	SKRo Yo	SKRo	0.200000003
+5	0	you suck	Yo ScK	ScK	0.300000012
+5	0	you are a piece of junk	Yo nR c PmS cV qclK	PmS cV qclK	0.200000003
+5	0	you are garbage	Yo nR GnRBgq	GnRBgq	0.200000003
+5	0	you are trash	Yo nR TRas	TRas	0.200000003
+5	0	absolute failure	aBScLoT FdLYk	FdLYk	0.200000003
+5	0	complete waste	KcMPLmT WdST	WdST	0.200000003
+5	0	worthless machine	WkvLcS McsmN	WkvLcS	0.200000003
+5	0	stupid robot	SToPcD RbBnT	SToPcD	0.200000003
+5	0	stupid machine	SToPcD McsmN	SToPcD	0.200000003
+19	0	turn on the lights	TkN nN jc LiTS	nN LiTS	0.25
+19	0	switch on the lights	SWgp nN jc LiTS	nN LiTS	0.25
+19	0	power on the lights	Ptk nN jc LiTS	nN LiTS	0.25
+19	0	enable the lights	fNdBcL jc LiTS	fNdBcL LiTS	0.200000003
+19	0	lights on	LiTS nN	LiTS nN	0.200000003
+20	0	turn off the lights	TkN eF jc LiTS	eF LiTS	0.200000003
+20	0	switch off the lights	SWgp eF jc LiTS	eF LiTS	0.200000003
+20	0	power off the lights	Ptk eF jc LiTS	eF LiTS	0.200000003
+20	0	disable the lights	DgSdBcL jc LiTS	DgSdBcL LiTS	0.200000003
+20	0	lights off	LiTS eF	LiTS eF	0.200000003
+21	0	light strobe	LiT STRbB	STRbB	0.300000012
+21	0	Turn on strobe	TkN nN STRbB	STRbB	0.300000012
+21	0	Enable strobe	fNdBcL STRbB	STRbB	0.300000012
+21	0	Start strobe	STnRT STRbB	STRbB	0.300000012
+21	0	light flash	LiT FLas	FLas	0.25
+22	0	light breathe	LiT BRmj	BRmj	0.25
+22	0	Turn on breathing	TkN nN BRmjgl	BRmjgl	0.209999993
+22	0	Enable breathing	fNdBcL BRmjgl	BRmjgl	0.200000003
+22	0	Start breathing	STnRT BRmjgl	BRmjgl	0.200000003
+22	0	lights pulse	LiTS PcLS	PcLS	0.200000003
+23	0	lights faster	LiTS FaSTk	FaSTk	0.300000012
+24	0	lights slower	LiTS SLbk	SLbk	0.200000003
+26	0	temperature report	TfMPRcpk RgPeRT	TfMPRcpk	0.25
+26	0	humidity report	hYoMgDcTm RgPeRT	hYoMgDcTm	0.300000012
+26	0	climate report	KLiMcT RgPeRT	KLiMcT	0.300000012
+26	0	show temperature and humidity	sb TfMPRcpk cND hYoMgDcTm	TfMPRcpk hYoMgDcTm	0.300000012
+26	0	check temperature	pfK TfMPRcpk	TfMPRcpk	0.25
+26	0	check humidity	pfK hYoMgDcTm	hYoMgDcTm	0.300000012
+26	0	what is the temperature	WcT gZ jc TfMPRcpk	TfMPRcpk	0.25
+26	0	what is the humidity	WcT gZ jc hYoMgDcTm	hYoMgDcTm	0.300000012
+26	0	climate status	KLiMcT STaTcS	KLiMcT	0.300000012
+27	0	switch to celsius	SWgp To SfLSmcS	SfLSmcS	0.300000012
+27	0	set celsius	SfT SfLSmcS	SfLSmcS	0.300000012
+27	0	use celsius	YoZ SfLSmcS	SfLSmcS	0.300000012
+27	0	change to celsius	pdNq To SfLSmcS	SfLSmcS	0.300000012
+27	0	celsius mode	SfLSmcS MbD	SfLSmcS	0.300000012
+28	0	switch to fahrenheit	SWgp To FfRcNhiT	FfRcNhiT	0.200000003
+28	0	set fahrenheit	SfT FfRcNhiT	FfRcNhiT	0.200000003
+28	0	use fahrenheit	YoZ FfRcNhiT	FfRcNhiT	0.200000003
+28	0	change to fahrenheit	pdNq To FfRcNhiT	FfRcNhiT	0.200000003
+28	0	fahrenheit mode	FfRcNhiT MbD	FfRcNhiT	0.200000003
+29	0	switch to kelvin	SWgp To KfLVcN	KfLVcN	0.300000012
+29	0	set kelvin	SfT KfLVcN	KfLVcN	0.300000012
+29	0	use kelvin	YoZ KfLVcN	KfLVcN	0.300000012
+29	0	change to kelvin	pdNq To KfLVcN	KfLVcN	0.300000012
+29	0	kelvin mode	KfLVcN MbD	KfLVcN	0.300000012
+7	0	roll a dice	RbL c DiS	DiS	0.100000001
+7	1	roll a d four	RbL c Dm FeR	FeR	0.25
+7	2	roll a d six	RbL c Dm SgKS	SgKS	0.300000012
+7	3	roll a d eight	RbL c Dm dT	dT	0.100000001
+7	4	roll a d ten	RbL c Dm TfN	TfN	0.200000003
+7	5	roll a d twelve	RbL c Dm TWfLV	TWfLV	0.200000003
+7	6	roll a d twenty	RbL c Dm TWfNTm	TWfNTm	0.200000003
+7	6	roll a d twenty	RbL c Dm TWfNm	TWfNm	0.200000003
+7	7	roll a d one hundred	RbL c Dm WcN hcNDRcD	WcN hcNDRcD	0.200000003
+7	0	roll dice	RbL DiS	DiS	0.270000011
+7	0	roll the dice	RbL jc DiS	DiS	0.270000011
+7	0	i want to roll dice	i WnNT To RbL DiS	DiS	0.129999995
+7	0	dice roll	DiS RbL	DiS	0.209999993
+25	0	get air quality	GfT fR KWnLcTm	KWnLcTm	0.200000003
+25	0	check air quality	pfK fR KWnLcTm	KWnLcTm	0.200000003
+25	0	air quality status	fR KWnLcTm STaTcS	KWnLcTm	0.200000003
+25	0	what is the air quality	WcT gZ jc fR KWnLcTm	KWnLcTm	0.200000003
+30	0	enable intruder detection	fNdBcL gNTRoDk DgTfKscN	fNdBcL gNTRoDk	0.349999994
+30	0	motion sensor on	MbscN SfNSk nN	MbscN SfNSk nN	0.349999994
+30	0	turn on intruder detection	TkN nN gNTRoDk DgTfKscN	nN gNTRoDk	0.349999994
+31	0	disable intruder detection	DgSdBcL gNTRoDk DgTfKscN	DgSdBcL gNTRoDk	0.349999994
+31	0	motion sensor off	MbscN SfNSk eF	MbscN SfNSk eF	0.349999994
+31	0	turn off intruder detection	TkN eF gNTRoDk DgTfKscN	eF gNTRoDk	0.349999994
+1	0	i need advice	i NmD cDViS	cDViS	0.300000012
+1	0	give me advice	GgV Mm cDViS	cDViS	0.150000006
+1	0	any advice	fNm cDViS	cDViS	0.200000003
+1	0	help me decide	hfLP Mm DgSiD	DgSiD	0.300000012
+1	0	what do you think	WcT Do Yo vglK	vglK	0.200000003
+1	0	i need guidance	i NmD GiDcNS	GiDcNS	0.300000012
+1	0	can you help me	KaN Yo hfLP Mm	hfLP Mm	0.200000003
+1	0	help me out	hfLP Mm tT	hfLP Mm tT	0.200000003
+1	0	tell me what to do	TfL Mm WcT To Do	WcT To Do	0.200000003
+1	0	show me the way	sb Mm jc Wd	jc Wd	0.200000003
+8	0	what time is it	WcT TiM gZ gT	TiM	0.150000006
+8	0	tell me the time	TfL Mm jc TiM	TiM	0.200000003
+8	0	current time	KkcNT TiM	TiM	0.200000003
+8	0	give me the time	GgV Mm jc TiM	TiM	0.150000006
+8	0	time now	TiM Nt	TiM	0.200000003
+8	0	do you know the time	Do Yo Nb jc TiM	TiM	0.200000003
+8	0	what is the current time	WcT gZ jc KkcNT TiM	TiM	0.200000003
+40	0	what is this	WcT gZ jgS	jgS	0.200000003
+40	0	what's this	WcTS jgS	jgS	0.200000003
+40	0	what do you see	WcT Do Yo Sm	Sm	0.200000003
+40	0	what is in front of you	WcT gZ gN FRcNT cV Yo	FRcNT	0.200000003
+40	0	what's in front of you	WcTS gN FRcNT cV Yo	FRcNT	0.200000003
+32	0	shut down	scT DtN	scT DtN	0.200000003
+32	0	deactivate	DmaKTgVdT	DmaKTgVdT	0.200000003
+32	0	shut yourself down	scT YkSfLF DtN	scT DtN	0.200000003
+32	0	power down	Ptk DtN	Ptk DtN	0.200000003
+32	0	turn yourself off	TkN YkSfLF eF	YkSfLF eF	0.200000003
+32	0	battery off	BaTkm eF	BaTkm eF	0.200000003
+13	0	learn new infrared command	LkN No gNFRkfD KcMaND	LkN gNFRkfD	0.200000003
+13	0	train infrared command	TRdN gNFRkfD KcMaND	TRdN gNFRkfD	0.25
+13	0	record infrared signal	RgKeRD gNFRkfD SgGNcL	RgKeRD gNFRkfD	0.280000001
+13	0	add new infrared action	aD No gNFRkfD aKscN	aD gNFRkfD	0.25
+16	0	list infrared commands	LgST gNFRkfD KcMaNDS	LgST gNFRkfD	0.270000011
+16	0	what infrared commands do you know	WcT gNFRkfD KcMaNDS Do Yo Nb	gNFRkfD KcMaNDS	0.300000012
+14	0	forget infrared	FkGfT gNFRkfD	FkGfT gNFRkfD	0.300000012
+14	0	remove infrared	RmMoV gNFRkfD	RmMoV gNFRkfD	0.200000003
+14	0	delete infrared	DgLmT gNFRkfD	DgLmT gNFRkfD	0.200000003
+15	0	forget all infrared	FkGfT eL gNFRkfD	FkGfT eL gNFRkfD	0.25
+15	0	delete all infrared	DgLmT eL gNFRkfD	DgLmT eL gNFRkfD	0.25
+15	0	clear all infrared	KLgR eL gNFRkfD	KLgR eL gNFRkfD	0.200000003
+34	0	list notifications	LgST NbTcFcKdscNZ	NbTcFcKdscNZ	0.200000003
+34	0	show notifications	sb NbTcFcKdscNZ	NbTcFcKdscNZ	0.200000003
+34	0	what notifications do i have	WcT NbTcFcKdscNZ Do i haV	NbTcFcKdscNZ	0.200000003
+34	0	read my notifications	RmD Mi NbTcFcKdscNZ	NbTcFcKdscNZ	0.200000003
+34	0	check notifications	pfK NbTcFcKdscNZ	NbTcFcKdscNZ	0.300000012
+34	0	do i have notifications	Do i haV NbTcFcKdscNZ	NbTcFcKdscNZ	0.200000003
+34	0	tell me my notifications	TfL Mm Mi NbTcFcKdscNZ	NbTcFcKdscNZ	0.230000004
+35	0	what is playing	WcT gZ PLdgl	PLdgl	0.200000003
+35	0	what song is playing	WcT Sel gZ PLdgl	PLdgl	0.200000003
+35	0	what is this song	WcT gZ jgS Sel	Sel	0.200000003
+35	0	current song	KkcNT Sel	Sel	0.25
+35	0	what music is playing	WcT MYoZgK gZ PLdgl	MYoZgK PLdgl	0.200000003
+35	0	tell me what is playing	TfL Mm WcT gZ PLdgl	PLdgl	0.200000003
+35	0	what is playing right now	WcT gZ PLdgl RiT Nt	PLdgl	0.200000003
+36	0	next song	NfKST Sel	NfKST	0.200000003
+36	0	skip song	SKgP Sel	SKgP	0.200000003
+36	0	play next	PLd NfKST	NfKST	0.300000012
+36	0	next track	NfKST TRaK	NfKST	0.200000003
+37	0	previous song	PRmVmcS Sel	PRmVmcS	0.200000003
+37	0	play previous	PLd PRmVmcS	PRmVmcS	0.200000003
+37	0	previous track	PRmVmcS TRaK	PRmVmcS	0.200000003
+38	0	play music	PLd MYoZgK	PLd MYoZgK	0.200000003
+38	0	start music	STnRT MYoZgK	STnRT MYoZgK	0.200000003
+38	0	start playback	STnRT PLdBaK	STnRT PLdBaK	0.200000003
+38	0	resume music	RgZoM MYoZgK	RgZoM MYoZgK	0.200000003
+39	0	stop music	STnP MYoZgK	STnP MYoZgK	0.200000003
+39	0	pause music	PeZ MYoZgK	PeZ MYoZgK	0.200000003
+39	0	stop playback	STnP PLdBaK	STnP PLdBaK	0.200000003
+39	0	pause playback	PeZ PLdBaK	PeZ PLdBaK	0.200000003
+9	0	move forward	MoV FeRWkD	FeRWkD	0.200000003
+9	0	go forward	Gb FeRWkD	FeRWkD	0.200000003
+9	0	drive forward	DRiV FeRWkD	FeRWkD	0.200000003
+9	1	move backward	MoV BaKWkD	BaKWkD	0.239999995
+9	1	go backward	Gb BaKWkD	BaKWkD	0.200000003
+9	1	drive backward	DRiV BaKWkD	BaKWkD	0.230000004
+9	4	turn around	TkN ktND	ktND	0.200000003
+9	4	turn 180	TkN WcN dTm	WcN dTm	0.200000003
+9	4	rotate 180	RbTdT WcN dTm	WcN dTm	0.200000003
+9	4	spin around	SPgN ktND	ktND	0.200000003
+9	2	turn left	TkN LfFT	LfFT	0.25
+9	2	go left	Gb LfFT	LfFT	0.209999993
+9	2	rotate left	RbTdT LfFT	LfFT	0.209999993
+9	3	turn right	TkN RiT	RiT	0.209999993
+9	3	go right	Gb RiT	RiT	0.209999993
+9	3	rotate right	RbTdT RiT	RiT	0.209999993
+11	0	who is this	ho gZ jgS	ho	0.150000006
+11	0	who is that	ho gZ jaT	ho	0.150000006
+11	0	who do you see	ho Do Yo Sm	ho Sm	0.25
+11	0	identify this person	iDfNTcFi jgS PkScN	iDfNTcFi PkScN	0.200000003
+11	0	identify face	iDfNTcFi FdS	iDfNTcFi FdS	0.200000003
+11	0	do you know this person	Do Yo Nb jgS PkScN	PkScN	0.25
+11	0	recognize this person	RfKcGNiZ jgS PkScN	RfKcGNiZ PkScN	0.25
+11	0	who is in front of you	ho gZ gN FRcNT cV Yo	FRcNT	0.200000003
+11	1	remember this face	RgMfMBk jgS FdS	RgMfMBk FdS	0.200000003
+11	1	learn this face	LkN jgS FdS	LkN FdS	0.200000003
+11	1	save this face	SdV jgS FdS	SdV FdS	0.200000003
+11	1	set as owner	SfT aZ bNk	SfT bNk	0.200000003
+11	1	this is my face	jgS gZ Mi FdS	jgS FdS	0.200000003
+11	1	recognize me as owner	RfKcGNiZ Mm aZ bNk	RfKcGNiZ bNk	0.200000003
+11	1	register this face	RfqgSTk jgS FdS	RfqgSTk FdS	0.230000004
+11	1	make me the owner	MdK Mm jc bNk	MdK bNk	0.200000003
+12	2	forget owner	FkGfT bNk	FkGfT bNk	0.300000012
+12	2	remove owner	RmMoV bNk	RmMoV bNk	0.200000003
+12	2	delete owner	DgLmT bNk	DgLmT bNk	0.200000003
+12	2	forget creator	FkGfT KRmdTk	FkGfT KRmdTk	0.300000012
+12	2	remove creator	RmMoV KRmdTk	RmMoV KRmdTk	0.300000012
+12	2	delete creator	DgLmT KRmdTk	DgLmT KRmdTk	0.200000003
+12	2	clear saved face	KLgR SdVD FdS	KLgR FdS	0.200000003
+12	2	remove stored face	RmMoV STeRD FdS	RmMoV FdS	0.200000003
+12	2	forget my face	FkGfT Mi FdS	FkGfT FdS	0.209999993
+12	2	delete saved owner	DgLmT SdVD bNk	DgLmT bNk	0.200000003
+10	0	show me your moves	sb Mm YeR MoVZ	MoVZ	0.300000012
+10	0	do a dance	Do c DaNS	DaNS	0.200000003
+10	0	move it, move it	MoV gT MoV gT	MoV	0.200000003
+10	0	i want to see you dance	i WnNT To Sm Yo DaNS	DaNS	0.200000003
+10	0	get your groove on	GfT YeR GRoV nN	GRoV	0.200000003
+10	0	bust a move	BcST c MoV	BcST MoV	0.200000003
+10	0	show me what you got	sb Mm WcT Yo GnT		0.219999999
+41	0	activity mode	aKTgVcTm MbD	aKTgVcTm MbD	0.200000003
+41	0	idle activity	iDcL aKTgVcTm	iDcL aKTgVcTm	0.200000003
+41	1	activity off	aKTgVcTm eF	aKTgVcTm eF	0.200000003
+41	2	activity chill	aKTgVcTm pgL	aKTgVcTm pgL	0.200000003
+41	3	activity active	aKTgVcTm aKTgV	aKTgVcTm aKTgV	0.200000003
+41	4	activity hyper	aKTgVcTm hiPk	aKTgVcTm hiPk	0.200000003
+41	2	be chill	Bm pgL	Bm pgL	0.200000003
+41	3	be active	Bm aKTgV	Bm aKTgV	0.200000003
+41	4	be hyper	Bm hiPk	Bm hiPk	0.200000003
+41	2	calm down	KnM DtN	KnM DtN	0.200000003
+41	4	go crazy	Gb KRdZm	KRdZm	0.200000003
