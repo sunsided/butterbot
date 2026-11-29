@@ -1,0 +1,15 @@
+[package]
+name = "butterbot-vision"
+description = "What the CircuitMess ButterBot makes of its camera pictures, without the models"
+publish = false
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
