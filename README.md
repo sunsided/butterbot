@@ -96,6 +96,12 @@ This is unofficial firmware. Flashing it is at your own risk.
 
 The chip crates are licensed under EUPL-1.2, MIT or Apache-2.0, at your option.
 
+The firmware and the `butterbot-*` crates are ports of the original firmware, which CircuitMess
+publishes under the MIT licence. Protocol definitions, the phrase table of the voice commands,
+the audio effects and the behaviour of the robot are taken from it. Its copyright notice and
+licence are in [`LICENSE-CircuitMess.md`](LICENSE-CircuitMess.md) and apply to those parts; the
+Rust code itself is offered under the same three licences as the chip crates.
+
 The sound clips are decoded with [Symphonia](https://github.com/pdeljanov/Symphonia)
 (MPL-2.0), used as an unmodified dependency.
 

@@ -3,6 +3,9 @@
 //! The sound clips of the robot are AAC-LC in ADTS framing, 16 kHz, mono. The C++ firmware
 //! decodes them with the Helix decoder; this crate uses the pure-Rust Symphonia instead, so
 //! the same code runs on the robot and in tests on the host.
+//!
+//! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
+//! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
 #![forbid(unsafe_code)]
 

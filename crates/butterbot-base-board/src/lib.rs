@@ -10,6 +10,9 @@
 //!
 //! Things that happen on the base board arrive as [`Event`]s. The board raises its interrupt
 //! line while events wait; [`BaseBoard::read_events`] collects them.
+//!
+//! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
+//! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
 #![no_std]
 #![forbid(unsafe_code)]

@@ -6,6 +6,9 @@
 //!
 //! - Robot to controller: a [`Message`], sent as a notification.
 //! - Controller to robot: a [`Command`], written to a characteristic.
+//!
+//! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
+//! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
 #![forbid(unsafe_code)]
 

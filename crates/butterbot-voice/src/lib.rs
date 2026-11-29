@@ -3,6 +3,9 @@
 //! The speech recognizer of the robot works on phonemes. This crate holds what does not
 //! need the recognizer itself: the table of commands ([`activations`]) and the matcher that
 //! maps an unclear transcript to a command ([`fuzzy`]). Both are ports of the C++ firmware.
+//!
+//! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
+//! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
 #![forbid(unsafe_code)]
 
