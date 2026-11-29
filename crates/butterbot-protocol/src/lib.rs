@@ -12,6 +12,8 @@
 
 #![forbid(unsafe_code)]
 
+mod steering;
+
 /// UUID of the service that carries the link, in the byte order of the Bluetooth stack
 /// (least significant byte first).
 pub const SERVICE_UUID: [u8; 16] = [
