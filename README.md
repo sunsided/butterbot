@@ -1,5 +1,7 @@
 # ButterBot in Rust
 
+![An illustration of the ButterBot on a workbench](docs/butterbot.jpg)
+
 > A Rust port of the [CircuitMess ButterBot] [firmware][upstream], with register maps and
 > `embedded-hal` drivers for the chips on its board.
 
