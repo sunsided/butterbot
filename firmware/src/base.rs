@@ -29,6 +29,70 @@ pub fn share(bus: I2cDriver<'static>) -> SharedBus {
     Box::leak(Box::new(Mutex::new(bus)))
 }
 
+/// GPIO of the data line of the main I²C bus.
+const BUS_DATA_PIN: i32 = 47;
+
+/// GPIO of the clock line of the main I²C bus.
+const BUS_CLOCK_PIN: i32 = 48;
+
+/// Frees the main I²C bus before its driver starts. A chip that was cut off in the
+/// middle of a transfer, for example by a restart of this firmware, keeps the data line
+/// low and blocks every transfer; clock pulses let it finish. Returns whether both lines
+/// are high afterwards.
+#[must_use]
+pub fn free_bus() -> bool {
+    let levels = || {
+        // SAFETY: plain reads of pins that are inputs here.
+        unsafe {
+            (
+                sys::gpio_get_level(BUS_DATA_PIN),
+                sys::gpio_get_level(BUS_CLOCK_PIN),
+            )
+        }
+    };
+
+    // SAFETY: the pins are free until the I²C driver takes them; open drain with pull-ups
+    // is how the bus is driven anyway. The calls only fail for pins that do not exist.
+    unsafe {
+        for pin in [BUS_DATA_PIN, BUS_CLOCK_PIN] {
+            sys::gpio_reset_pin(pin);
+            sys::gpio_set_level(pin, 1);
+            sys::gpio_set_direction(pin, sys::gpio_mode_t_GPIO_MODE_INPUT_OUTPUT_OD);
+            sys::gpio_set_pull_mode(pin, sys::gpio_pull_mode_t_GPIO_PULLUP_ONLY);
+        }
+    }
+
+    thread::sleep(Duration::from_millis(1));
+
+    let before = levels();
+
+    if before != (1, 1) {
+        for _ in 0..32 {
+            // SAFETY: as above.
+            unsafe { sys::gpio_set_level(BUS_CLOCK_PIN, 0) };
+            thread::sleep(Duration::from_millis(1));
+            // SAFETY: as above.
+            unsafe { sys::gpio_set_level(BUS_CLOCK_PIN, 1) };
+            thread::sleep(Duration::from_millis(1));
+        }
+
+        log::warn!(
+            "I2C bus was blocked: data and clock read {before:?}, after clock pulses {:?}",
+            levels()
+        );
+    }
+
+    let free = levels() == (1, 1);
+
+    // SAFETY: as above; hands the pins back in their reset state.
+    unsafe {
+        sys::gpio_reset_pin(BUS_DATA_PIN);
+        sys::gpio_reset_pin(BUS_CLOCK_PIN);
+    }
+
+    free
+}
+
 /// Time between two repeats of the motor command.
 const KEEP_ALIVE: Duration = Duration::from_millis(MOTOR_KEEP_ALIVE_MS as u64);
 
@@ -96,13 +160,9 @@ impl Shared {
         );
         let mut board = self.board.lock().unwrap_or_else(PoisonError::into_inner);
 
-        // The base board sometimes does not answer right after its distance sensors were
-        // paused, so a failed command is sent once more.
-        let sent = board
-            .set_motors(left, right)
-            .or_else(|_| board.set_motors(left, right));
-
-        if let Err(error) = sent {
+        // A failed command is not sent again at once: the thread repeats it anyway, and
+        // the base board stops the motors by itself when nothing comes.
+        if let Err(error) = board.set_motors(left, right) {
             log::error!("cannot command the motors: {error:?}");
         }
     }

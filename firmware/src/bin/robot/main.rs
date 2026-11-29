@@ -46,6 +46,9 @@ use tca9555_ng::Tca9555;
 /// Speed of the main I²C bus.
 const I2C_KILOHERTZ: u32 = 400;
 
+/// How long a chip may hold the clock line of an I²C bus before a transfer fails.
+const I2C_CLOCK_HELD: Duration = Duration::from_millis(100);
+
 /// Gain of the speaker: quiet, for the desk, but to be heard by day.
 const GAIN: f32 = 0.5;
 
@@ -185,6 +188,24 @@ fn switch_amplifier(expander: &SharedExpander, on: bool) {
     }
 }
 
+/// Makes sure the main I²C bus is usable, and returns how both buses are driven.
+///
+/// A blocked bus switches the robot off: nothing works without it, and only a chip that
+/// loses its power lets go of it. Switching off does that on battery, and saves the
+/// battery.
+fn bus_config() -> I2cConfig {
+    if !base::free_bus() {
+        log::error!("the I2C bus stays blocked; switching off");
+        butterbot_firmware::power::off(|| false);
+    }
+
+    // The base board holds the clock line while it is busy. The driver must wait for it:
+    // a transfer given up half way can leave the base board holding the line for good.
+    I2cConfig::new()
+        .baudrate(I2C_KILOHERTZ.kHz().into())
+        .timeout(I2C_CLOCK_HELD.into())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -197,7 +218,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (_wifi_modem, bluetooth_modem) = peripherals.modem.split();
     report("start");
 
-    let config = I2cConfig::new().baudrate(I2C_KILOHERTZ.kHz().into());
+    let config = bus_config();
     let bus = base::share(I2cDriver::new(
         peripherals.i2c0,
         pins.gpio47,
