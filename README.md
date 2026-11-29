@@ -9,8 +9,9 @@ ButterBot is a small ESP32-S3 robot that listens, talks, sees and drives around.
 [stock firmware][upstream] is C++ on ESP-IDF, published by CircuitMess under the MIT licence. This repository
 rewrites it in Rust, piece by piece, and checks every piece on a real robot.
 
-**Status: early.** The chip crates are published. The firmware consists of two spikes, both proven on the robot;
-it does not replace the stock firmware yet.
+**Status: in progress.** The chip crates are published. The firmware runs on the robot and covers a good part
+of what the stock firmware does; see the table under [Firmware](#firmware). It does not replace the stock
+firmware yet.
 
 ## What is here
 
@@ -99,7 +100,7 @@ themselves becomes Rust.
 | 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
 | 4 | Bluetooth: controller link and phone services | Controller link done: the stock controller drives the robot. The service for the Android app answers a test peer, not yet the app. Not ported: the Apple services (notifications, media, time), messages about what the robot does |
 | 5 | Vision: camera, faces, objects | Done as parts: the camera works, the stock controller shows its picture during remote control, the robot finds, learns, recognizes and forgets a face, and names objects. They become behaviour in phase 6 |
-| 6 | Behaviour: state machine and routines | Open |
+| 6 | Behaviour: state machine and routines | In progress: the robot listens and answers commands, is driven by the stock controller with the camera picture, tells jokes, the time, dice and what it sees, knows its owner's face, notices modules (LED and temperature working), and complains about being picked up. Not ported: driving on its own, settings, the other modules, phone features, battery warnings |
 
 ## Getting started
 
