@@ -9,14 +9,19 @@ use crate::speech::Speech;
 use butterbot_audio::decode_aac;
 use butterbot_audio::effects::SpeechEffects;
 use butterbot_audio::playlist::Playlist;
+use esp_idf_svc::hal::task::thread::{MallocCap, ThreadSpawnConfiguration};
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// Stack of the playing thread. The AAC decoder was measured to use about 75 KB.
-const STACK_BYTES: usize = 128 * 1024;
+/// Stack of the playing thread. Speech synthesis was measured to use under 3 KB.
+const STACK_BYTES: usize = 16 * 1024;
+
+/// Stack of the thread that decodes a clip. The AAC decoder was measured to use about 75 KB;
+/// with 32 KB the chip hangs without a message.
+const DECODER_STACK_BYTES: usize = 128 * 1024;
 
 /// Samples sent to the speaker between two checks for a stop.
 const CHUNK_SAMPLES: usize = 1024;
@@ -238,7 +243,7 @@ impl Player {
 
     /// Decodes an AAC clip and plays it.
     fn play_aac(&mut self, clip: Vec<u8>, generation: u64) -> Result<(), Box<dyn Error>> {
-        let samples = decode_aac(clip)?;
+        let samples = decode(clip)?;
 
         for chunk in samples.chunks(CHUNK_SAMPLES) {
             if !self.is_current(generation) {
@@ -283,4 +288,27 @@ impl Player {
 
         failure.map_or(Ok(()), |error| Err(error.into()))
     }
+}
+
+/// Decodes an AAC clip on a thread of its own, whose large stack lies in external RAM.
+///
+/// Internal RAM is too scarce for that stack. A stack in external RAM is only safe for code
+/// that does not touch the flash, which holds for the decoder: the clip is in memory.
+fn decode(clip: Vec<u8>) -> Result<Vec<i16>, Box<dyn Error>> {
+    let usual = ThreadSpawnConfiguration::get().unwrap_or_default();
+
+    ThreadSpawnConfiguration {
+        stack_alloc_caps: MallocCap::Spiram | MallocCap::Cap8bit,
+        ..Default::default()
+    }
+    .set()?;
+
+    let decoder = std::thread::Builder::new()
+        .name("aac".into())
+        .stack_size(DECODER_STACK_BYTES)
+        .spawn(move || decode_aac(clip));
+
+    usual.set()?;
+
+    Ok(decoder?.join().map_err(|_| "the AAC decoder panicked")??)
 }

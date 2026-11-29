@@ -24,7 +24,7 @@ const GAIN: f32 = 0.05;
 const SPEECH_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Stack of the thread that listens. Generous: recognition was measured to use under 3 KB.
-const LISTEN_STACK_BYTES: usize = 32 * 1024;
+const LISTEN_STACK_BYTES: usize = 8 * 1024;
 
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();

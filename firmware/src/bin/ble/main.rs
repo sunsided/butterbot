@@ -25,7 +25,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let peripherals = Peripherals::take()?;
     // Bluedroid keeps its bonds in the default NVS partition.
-    let nvs = EspDefaultNvsPartition::take()?;
+    // Never `take()`: it erases the partition when it is full or has a newer format, and
+    // the partition holds the bonds and settings of the stock firmware.
+    let nvs = EspDefaultNvsPartition::take_with(false)?;
     let driver = Arc::new(BtDriver::new(peripherals.modem, Some(nvs))?);
 
     // Dropping the spike would unsubscribe its event handlers.
