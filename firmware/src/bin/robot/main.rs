@@ -180,10 +180,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     audio.set_gain(GAIN);
     let light = Light::start(Arc::clone(&expander), audio.clone())?;
+    let module_bus = Arc::new(Mutex::new(I2cDriver::new(
+        peripherals.i2c1,
+        pins.gpio41,
+        pins.gpio40,
+        &config,
+    )?));
     let modules = modules::watch(Connector {
         expander,
         control_6: PinDriver::input(pins.gpio2, Pull::Up)?,
-        bus: I2cDriver::new(peripherals.i2c1, pins.gpio41, pins.gpio40, &config)?,
+        bus: Arc::clone(&module_bus),
     })?;
     report("audio");
 
@@ -227,6 +233,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         light,
         clock,
         modules,
+        module_bus,
         module_lights: ModuleLights::start(
             pins.gpio39,
             peripherals.ledc.timer1,

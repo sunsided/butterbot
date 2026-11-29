@@ -30,13 +30,14 @@ use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::module_lights::ModuleLights;
-use crate::modules;
+use crate::modules::{self, SharedModuleBus};
 use crate::objects;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
 use bm8563::Bm8563;
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
+use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
 use butterbot_behaviour::lights::Lights;
@@ -49,6 +50,7 @@ use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
 use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use esp_idf_svc::hal::modem::WifiModem;
 use esp_idf_svc::sys;
@@ -58,6 +60,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+
+/// How long a module has to answer on I²C.
+const MODULE_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// Longest time the robot waits for its own sounds to end.
 const SOUND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -308,6 +313,8 @@ pub struct Parts {
     pub modules: Receiver<modules::Event>,
     /// The lights of the LED module.
     pub module_lights: ModuleLights,
+    /// The I²C bus of the module connector.
+    pub module_bus: SharedModuleBus,
     /// The gain of the speaker while the robot is not muted.
     pub gain: f32,
     /// The microphones.
@@ -338,8 +345,12 @@ pub struct Robot {
     modules: Receiver<modules::Event>,
     /// The lights of the LED module.
     module_lights: ModuleLights,
-    /// Whether the LED module is plugged in.
-    led_plugged: bool,
+    /// The I²C bus of the module connector.
+    module_bus: SharedModuleBus,
+    /// The module that is plugged in, if it is one the robot knows.
+    plugged: Option<module::Kind>,
+    /// The scale in which the robot tells the temperature.
+    scale: Scale,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -389,7 +400,9 @@ impl Robot {
             clock: parts.clock,
             modules: parts.modules,
             module_lights: parts.module_lights,
-            led_plugged: false,
+            module_bus: parts.module_bus,
+            plugged: None,
+            scale: Scale::default(),
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -867,12 +880,83 @@ impl Robot {
         self.play([Sound::Speech(text)]);
     }
 
+    /// Tells temperature and humidity, or that the module for it is missing, and tells
+    /// the controller.
+    fn climate(&mut self) {
+        let reading = if self.plugged == Some(module::Kind::TempHum) {
+            match self.measure_climate() {
+                Ok(reading) => Some(reading),
+                Err(error) => {
+                    log::error!("cannot read temperature and humidity: {error}");
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let phrase = if reading.is_some() {
+            Phrase::TempHumReading
+        } else {
+            Phrase::TempHumModuleMissing
+        };
+
+        let Some((number, text)) = self.wording(phrase) else {
+            return;
+        };
+
+        let scale = self.scale;
+        let text = reading.map_or_else(
+            || text.to_owned(),
+            |reading| {
+                let temperature = scale.spoken(scale.convert(reading.celsius));
+
+                fill(text, &[&temperature, &reading.humidity])
+            },
+        );
+
+        log::info!("climate: {reading:?}");
+        self.tell(
+            Action::Scenario(Scenario::TempHumModule),
+            &climate::message(number, reading, scale),
+        );
+        self.play([Sound::Speech(text)]);
+    }
+
+    /// Lets the temperature and humidity module measure, and reads the result.
+    fn measure_climate(&self) -> Result<Reading, sys::EspError> {
+        let timeout = TickType::from(MODULE_TIMEOUT).ticks();
+        let mut bus = self
+            .module_bus
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut data = [0; 6];
+
+        bus.write(module::TEMP_HUM_I2C_ADDRESS, &climate::MEASURE, timeout)?;
+        thread::sleep(Duration::from_millis(climate::MEASURE_MS));
+        bus.read(module::TEMP_HUM_I2C_ADDRESS, &mut data, timeout)?;
+
+        Ok(Reading::decode(data))
+    }
+
+    /// Switches the scale in which the robot tells the temperature, says so and tells
+    /// the controller as `scenario`.
+    fn set_scale(&mut self, scenario: Scenario, scale: Scale) {
+        // shortcut: the scale is not stored, so the robot starts with Celsius after a
+        // restart; store it with the settings.
+        self.scale = scale;
+
+        if let Some((number, text)) = self.wording(scale.phrase()) {
+            self.tell(Action::Scenario(scenario), &scale.message(number));
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
     /// Changes the lights of the LED module, says what happened and tells the controller
     /// as `scenario`. Without the LED module the robot says that it is missing.
     fn lights(&mut self, scenario: Scenario, change: impl FnOnce(&mut Lights) -> Phrase) {
         // shortcut: the speed of strobe and breathing is not stored, so it starts over
         // after a restart; store it with the settings.
-        let missing = !self.led_plugged;
+        let missing = self.plugged != Some(module::Kind::Led);
         let phrase = if missing {
             Phrase::LEDModuleMissingPhrases
         } else {
@@ -898,8 +982,9 @@ impl Robot {
         let phrase = module::phrase(event.kind, event.inserted);
 
         log::info!("module: {event:?}");
-        self.led_plugged = event.inserted && event.kind == Some(module::Kind::Led);
-        self.module_lights.set_plugged(self.led_plugged);
+        self.plugged = event.kind.filter(|_| event.inserted);
+        self.module_lights
+            .set_plugged(self.plugged == Some(module::Kind::Led));
 
         if let Some((number, text)) = self.wording(phrase) {
             let message = module::message(number, event.kind, event.inserted);
@@ -1113,6 +1198,12 @@ impl Robot {
             Scenario::FaceDetect if detail == 0 => return self.face(FaceSearch::Recognize),
             Scenario::FaceDetect if detail == 1 => return self.face(FaceSearch::Learn),
             Scenario::FaceDetectForget => return self.forget_face(),
+            Scenario::TempHumModule => return self.climate(),
+            Scenario::TempHumScaleCelsius => return self.set_scale(scenario, Scale::Celsius),
+            Scenario::TempHumScaleFahrenheit => {
+                return self.set_scale(scenario, Scale::Fahrenheit);
+            }
+            Scenario::TempHumScaleKelvin => return self.set_scale(scenario, Scale::Kelvin),
             Scenario::LedTurnOn => return self.lights(scenario, Lights::turn_on),
             Scenario::LedTurnOff => return self.lights(scenario, Lights::turn_off),
             Scenario::LedStrobe => return self.lights(scenario, Lights::strobe),

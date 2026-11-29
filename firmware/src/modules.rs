@@ -8,8 +8,8 @@ use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use esp_idf_svc::hal::i2c::I2cDriver;
 use std::io;
-use std::sync::PoisonError;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -25,6 +25,10 @@ const ANSWER_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// Stack of the thread, in bytes.
 const STACK_BYTES: usize = 3 * 1024;
+
+/// The I²C bus of the connector, shared by the thread that watches the connector and the
+/// robot, which reads the module.
+pub type SharedModuleBus = Arc<Mutex<I2cDriver<'static>>>;
 
 /// A module was plugged in or taken off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +46,7 @@ pub struct Connector {
     /// The sixth control pin of the connector (GPIO 2).
     pub control_6: PinDriver<'static, Input>,
     /// The I²C bus of the connector.
-    pub bus: I2cDriver<'static>,
+    pub bus: SharedModuleBus,
 }
 
 /// Starts the thread that watches the connector. A module that is plugged in already is
@@ -57,13 +61,13 @@ pub fn watch(connector: Connector) -> io::Result<Receiver<Event>> {
         .name("modules".into())
         .stack_size(STACK_BYTES);
 
-    with_external_stacks(|| builder.spawn(move || run(connector, &events)))?;
+    with_external_stacks(|| builder.spawn(move || run(&connector, &events)))?;
 
     Ok(receiver)
 }
 
 /// Watches the connector until nobody listens any more.
-fn run(mut connector: Connector, events: &Sender<Event>) {
+fn run(connector: &Connector, events: &Sender<Event>) {
     let made_inputs = connector
         .expander
         .lock()
@@ -111,7 +115,7 @@ fn run(mut connector: Connector, events: &Sender<Event>) {
                 }
             }
             (None, true) => {
-                let answers = pins.may_be_temp_hum() && temp_hum_answers(&mut connector.bus);
+                let answers = pins.may_be_temp_hum() && temp_hum_answers(&connector.bus);
                 let kind = pins.kind(answers);
 
                 log::info!(
@@ -135,7 +139,9 @@ fn run(mut connector: Connector, events: &Sender<Event>) {
 }
 
 /// Whether something answers at the address of the temperature and humidity module.
-fn temp_hum_answers(bus: &mut I2cDriver<'static>) -> bool {
+fn temp_hum_answers(bus: &SharedModuleBus) -> bool {
+    let mut bus = bus.lock().unwrap_or_else(PoisonError::into_inner);
+
     bus.write(
         TEMP_HUM_I2C_ADDRESS,
         &[],

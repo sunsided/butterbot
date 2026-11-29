@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 pub mod button;
+pub mod climate;
 pub mod clock;
 pub mod dice;
 pub mod light;
