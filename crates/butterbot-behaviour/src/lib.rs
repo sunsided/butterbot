@@ -17,4 +17,5 @@ pub mod light;
 pub mod lights;
 pub mod listen;
 pub mod module;
+pub mod motion;
 pub mod poke;

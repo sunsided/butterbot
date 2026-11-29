@@ -31,6 +31,9 @@ pub fn share(bus: I2cDriver<'static>) -> SharedBus {
 /// Time between two repeats of the motor command.
 const KEEP_ALIVE: Duration = Duration::from_millis(MOTOR_KEEP_ALIVE_MS as u64);
 
+/// How long the base board needs to stop watching its distance sensors.
+const PROXIMITY_SETTLE: Duration = Duration::from_millis(3);
+
 /// Stack of the thread, in bytes.
 const STACK_SIZE: usize = 4 * 1024;
 
@@ -129,6 +132,40 @@ impl Base {
     /// Stops the motors.
     pub fn stop(&self) {
         self.set_speeds(0, 0);
+    }
+
+    /// Makes the base board report when one of its distance sensors sees something else,
+    /// and asks what they see now.
+    pub fn watch_proximity(&self) {
+        let mut board = self
+            .shared
+            .board
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let asked = board
+            .set_proximity_scanning(true)
+            .and_then(|()| board.request_proximity_state());
+
+        if let Err(error) = asked {
+            log::error!("cannot watch the distance sensors: {error:?}");
+        }
+    }
+
+    /// Makes the base board take what its distance sensors see now as the normal state:
+    /// stops the watching, and starts it again.
+    pub fn rebaseline_proximity(&self) {
+        let mut board = self
+            .shared
+            .board
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let stopped = board.set_proximity_scanning(false);
+
+        thread::sleep(PROXIMITY_SETTLE);
+
+        if let Err(error) = stopped.and_then(|()| board.set_proximity_scanning(true)) {
+            log::error!("cannot restart the distance sensors: {error:?}");
+        }
     }
 }
 

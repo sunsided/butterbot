@@ -43,6 +43,7 @@ use butterbot_behaviour::dice;
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
+use butterbot_behaviour::motion::Motion;
 use butterbot_behaviour::poke::Pokes;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
@@ -311,6 +312,8 @@ pub struct Parts {
     pub clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     pub modules: Receiver<modules::Event>,
+    /// What happens to the robot off the ground.
+    pub motions: Receiver<Motion>,
     /// The lights of the LED module.
     pub module_lights: ModuleLights,
     /// The I²C bus of the module connector.
@@ -343,6 +346,8 @@ pub struct Robot {
     clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     modules: Receiver<modules::Event>,
+    /// What happens to the robot off the ground.
+    motions: Receiver<Motion>,
     /// The lights of the LED module.
     module_lights: ModuleLights,
     /// The I²C bus of the module connector.
@@ -399,6 +404,7 @@ impl Robot {
             light: parts.light,
             clock: parts.clock,
             modules: parts.modules,
+            motions: parts.motions,
             module_lights: parts.module_lights,
             module_bus: parts.module_bus,
             plugged: None,
@@ -456,6 +462,12 @@ impl Robot {
                 && let Ok(event) = self.modules.try_recv()
             {
                 self.module_changed(event);
+            }
+
+            if self.state == State::Idle
+                && let Ok(motion) = self.motions.try_recv()
+            {
+                self.moved(motion);
             }
 
             let network_lost = self
@@ -519,6 +531,8 @@ impl Robot {
             .filter(|event| !stale(event))
             .collect();
 
+        // What happened to the robot while it was busy is stale as well.
+        self.motions.try_iter().for_each(drop);
         self.pending.extend(waiting);
         self.tell(Action::Idle(Idle::None), &[]);
     }
@@ -949,6 +963,20 @@ impl Robot {
             self.tell(Action::Scenario(scenario), &scale.message(number));
             self.play([Sound::Speech(text.into())]);
         }
+    }
+
+    /// Complains about what happened to the robot, and tells the controller.
+    fn moved(&mut self, motion: Motion) {
+        let action = match motion {
+            Motion::Fall => Idle::Fall,
+            Motion::UpsideDown => Idle::UpsideDown,
+            Motion::Pickup => Idle::PickUp,
+            Motion::Shake => Idle::Shake,
+        };
+
+        self.tell(Action::Idle(action), &[]);
+        self.say(motion.phrase());
+        self.become_idle();
     }
 
     /// Changes the lights of the LED module, says what happened and tells the controller

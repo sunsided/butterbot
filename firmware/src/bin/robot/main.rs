@@ -13,6 +13,7 @@ use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
 use butterbot_firmware::module_lights::ModuleLights;
 use butterbot_firmware::modules::{self, Connector};
+use butterbot_firmware::motion;
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
 use butterbot_firmware::threads::with_external_stacks;
@@ -21,6 +22,7 @@ use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::fs::spiffs::Spiffs;
+use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::gpio::{PinDriver, Pull};
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -28,6 +30,7 @@ use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::io::vfs::MountedSpiffs;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
+use sc7a20::Sc7a20;
 use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -218,14 +221,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             loop {
                 thread::sleep(REPORT_EVERY);
                 report("a while");
-
-                for event in base_events.try_iter() {
-                    log::info!("base board: {event:?}");
-                }
             }
         })
     })?;
 
+    let mut accelerometer = Sc7a20::new(MutexDevice::new(bus));
+
+    accelerometer
+        .init(&mut FreeRtos)
+        .map_err(|error| format!("accelerometer: {error:?}"))?;
+
+    let motions = motion::watch(base.clone(), base_events, accelerometer)?;
     let parts = Parts {
         link,
         events,
@@ -233,6 +239,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         light,
         clock,
         modules,
+        motions,
         module_bus,
         module_lights: ModuleLights::start(
             pins.gpio39,
