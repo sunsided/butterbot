@@ -47,7 +47,7 @@ themselves becomes Rust.
 | 1 | Board bring-up: I²C, expander, clock, accelerometer, base board, power | Done |
 | 2 | Audio out: clips, speech synthesis, effects | Done |
 | 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
-| 4 | Bluetooth: controller link and phone services | Started: the controller link works against a Linux host; the stock controller, driving and the phone services are open |
+| 4 | Bluetooth: controller link and phone services | Started: the stock controller connects and its commands are decoded; driving, messages to the controller and the phone services are open |
 | 5 | Vision: camera, faces, objects | Open |
 | 6 | Behaviour: state machine and routines | Open |
 
