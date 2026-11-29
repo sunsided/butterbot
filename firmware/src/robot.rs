@@ -24,14 +24,16 @@
 //! off with the power button.
 
 use crate::audio::{Audio, Sound};
-use crate::base::Base;
+use crate::base::{Base, BusDevice};
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
+use bm8563::Bm8563;
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
+use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::poke::Pokes;
@@ -259,6 +261,8 @@ pub struct Parts {
     pub audio: Audio,
     /// The status light.
     pub light: Light,
+    /// The clock.
+    pub clock: Bm8563<BusDevice>,
     /// The gain of the speaker while the robot is not muted.
     pub gain: f32,
     /// The microphones.
@@ -283,6 +287,8 @@ pub struct Robot {
     audio: Audio,
     /// The status light.
     light: Light,
+    /// The clock.
+    clock: Bm8563<BusDevice>,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -329,6 +335,7 @@ impl Robot {
             events: parts.events,
             audio: parts.audio,
             light: parts.light,
+            clock: parts.clock,
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -745,6 +752,41 @@ impl Robot {
         None
     }
 
+    /// Says what time it is, or that the clock is not set, and tells the controller.
+    fn current_time(&mut self) {
+        let read = self.clock.read_datetime();
+        let time = read.as_ref().ok().map(|read| clock::Time {
+            year: read.year,
+            month: read.month,
+            day: read.day,
+            hour: read.hours,
+            minute: read.minutes,
+            second: read.seconds,
+        });
+
+        log::info!("clock: {read:?}");
+
+        let time = time.filter(|time| time.is_set());
+        let phrase = if time.is_some() {
+            Phrase::CurrentTimeShow
+        } else {
+            Phrase::CurrentTimeNotConfigured
+        };
+
+        if let Some((_, text)) = self.wording(phrase) {
+            let text = time.map_or_else(
+                || text.to_owned(),
+                |time| text.replace("%s", &time.spoken()),
+            );
+
+            self.tell(
+                Action::Scenario(Scenario::CurrentTime),
+                &clock::message(time),
+            );
+            self.play([Sound::Speech(text)]);
+        }
+    }
+
     /// Rolls dice: asks how many and, unless the command said so, which kind, then rolls
     /// them and says the sum.
     fn dice(&mut self, known: Option<dice::Kind>) {
@@ -820,6 +862,7 @@ impl Robot {
     fn scenario(&mut self, scenario: Scenario, detail: u8) {
         let phrase = match scenario {
             Scenario::EightBall => return self.eight_ball(),
+            Scenario::CurrentTime => return self.current_time(),
             Scenario::DiceRoll => return self.dice(dice::Kind::from_detail(detail)),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,

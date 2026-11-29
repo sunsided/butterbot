@@ -4,6 +4,7 @@
 //! [`butterbot_firmware::robot`]. The robot moves only in remote control, and does not
 //! speak by itself or change what is stored.
 
+use bm8563::Bm8563;
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
@@ -35,7 +36,7 @@ use tca9555_ng::Tca9555;
 const I2C_KILOHERTZ: u32 = 400;
 
 /// Gain of the speaker: quiet, for the desk, but to be heard by day.
-const GAIN: f32 = 0.15;
+const GAIN: f32 = 0.3;
 
 /// Stack of the thread that reports the memory, in bytes.
 const REPORT_STACK_BYTES: usize = 6 * 1024;
@@ -79,6 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         pins.gpio48,
         &config,
     )?);
+    let clock = Bm8563::new(MutexDevice::new(bus));
     let mut expander = Tca9555::new(MutexDevice::new(bus));
     expander.make_outputs(EXPANDER_AMP_ENABLE | EXPANDER_LED, 0)?;
     let expander: SharedExpander = Arc::new(Mutex::new(expander));
@@ -147,6 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         events,
         audio,
         light,
+        clock,
         gain: GAIN,
         microphones,
         base,
