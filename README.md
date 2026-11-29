@@ -48,7 +48,7 @@ themselves becomes Rust.
 | 2 | Audio out: clips, speech synthesis, effects | Done |
 | 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
 | 4 | Bluetooth: controller link and phone services | Controller link done: the stock controller drives the robot. The service for the Android app answers a test peer, not yet the app. Not ported: the Apple services (notifications, media, time), messages about what the robot does |
-| 5 | Vision: camera, faces, objects | Started: the camera works and the stock controller shows its picture during remote control. Open: faces, objects |
+| 5 | Vision: camera, faces, objects | Started: the camera works, the stock controller shows its picture during remote control, and the robot finds faces. Open: recognizing a face, objects |
 | 6 | Behaviour: state machine and routines | Open |
 
 ## Getting started
@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera|faces
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```

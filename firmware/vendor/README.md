@@ -39,3 +39,10 @@ git archive --prefix=flite/ <commit>:components/flite | tar -x -C firmware/vendo
 
 [flite]: https://github.com/festvox/flite
 [upstream]: https://github.com/CircuitMess/ButterBot-Firmware-Public
+
+## faces
+
+Not vendored code: a C interface, written for this repository, to the face detection of
+Espressif (`espressif/esp-dl`, `espressif/human_face_detect`, `espressif/human_face_recognition`),
+which is C++. The build downloads those components in the versions the C++ firmware uses;
+`faces/idf_component.yml` lists them.

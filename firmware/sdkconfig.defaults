@@ -69,3 +69,10 @@ CONFIG_CAMERA_CORE0=y
 CONFIG_CAMERA_DMA_BUFFER_SIZE_MAX=32768
 CONFIG_CAMERA_PSRAM_DMA=y
 CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_AUTO=y
+
+# Face models, as in the C++ firmware: they are read from the partitions `human_face_det`
+# and `human_face_feat`, which the stock firmware wrote. This build does not flash them.
+CONFIG_FLASH_HUMAN_FACE_DETECT_MSRMNP_S8_V1=y
+CONFIG_HUMAN_FACE_DETECT_MODEL_IN_FLASH_PARTITION=y
+CONFIG_FLASH_HUMAN_FACE_FEAT_MFN_S8_V1=y
+CONFIG_HUMAN_FACE_FEAT_MODEL_IN_FLASH_PARTITION=y
