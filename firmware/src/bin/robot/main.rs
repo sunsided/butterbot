@@ -4,7 +4,7 @@
 //! [`butterbot_firmware::robot`]. The robot moves only in remote control, and does not
 //! speak by itself or change what is stored.
 
-use bm8563::Bm8563;
+use bm8563::{Bm8563, DateTime};
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
@@ -36,7 +36,7 @@ use tca9555_ng::Tca9555;
 const I2C_KILOHERTZ: u32 = 400;
 
 /// Gain of the speaker: quiet, for the desk, but to be heard by day.
-const GAIN: f32 = 0.3;
+const GAIN: f32 = 0.5;
 
 /// Stack of the thread that reports the memory, in bytes.
 const REPORT_STACK_BYTES: usize = 6 * 1024;
@@ -62,6 +62,74 @@ fn report(part: &str) {
     );
 }
 
+/// A time to set the clock to, from the build: `BUTTERBOT_SET_CLOCK="2026 11 29 13 5 0 0"`
+/// (year, month, day, hour, minute, second, day of the week with Sunday as 0; an eighth
+/// number 1 sets a clock that is set already). A stand-in until the robot gets the time
+/// from the phone.
+const SET_CLOCK: Option<&str> = option_env!("BUTTERBOT_SET_CLOCK");
+
+/// Sets the clock to the time the build carries, if it carries one and the clock shows a
+/// year before 2024, which means it was never set. A set clock is left alone, so that a
+/// restart does not turn it back, unless the build says otherwise; such a build is for one
+/// start only.
+fn set_clock_once(clock: &mut Bm8563<MutexDevice<'static, I2cDriver<'static>>>) {
+    let Some(wanted) = SET_CLOCK else {
+        if let Ok(now) = clock.read_datetime() {
+            log::info!("clock: {now:?}");
+        }
+
+        return;
+    };
+
+    let numbers: Vec<u16> = wanted
+        .split(' ')
+        .filter_map(|number| number.parse().ok())
+        .collect();
+    let &[
+        year,
+        month,
+        day,
+        hours,
+        minutes,
+        seconds,
+        weekday,
+        ref rest @ ..,
+    ] = numbers.as_slice()
+    else {
+        log::error!("clock not set: \"{wanted}\" is not seven numbers");
+        return;
+    };
+    let even_if_set = rest == [1];
+
+    match clock.read_datetime() {
+        Ok(now) if now.year >= 2024 && !even_if_set => {
+            log::info!("clock already set: {now:?}");
+            return;
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log::error!("clock not set: cannot read it: {error:?}");
+            return;
+        }
+    }
+
+    let narrow = |number: u16| u8::try_from(number).unwrap_or(u8::MAX);
+    let time = DateTime {
+        year,
+        month: narrow(month),
+        day: narrow(day),
+        weekday: narrow(weekday),
+        hours: narrow(hours),
+        minutes: narrow(minutes),
+        seconds: narrow(seconds),
+    };
+
+    match clock.write_datetime(&time) {
+        Ok(()) => log::info!("clock set to {time:?}"),
+        Err(error) => log::error!("clock not set: {error:?}"),
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -80,7 +148,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         pins.gpio48,
         &config,
     )?);
-    let clock = Bm8563::new(MutexDevice::new(bus));
+    let mut clock = Bm8563::new(MutexDevice::new(bus));
+    set_clock_once(&mut clock);
     let mut expander = Tca9555::new(MutexDevice::new(bus));
     expander.make_outputs(EXPANDER_AMP_ENABLE | EXPANDER_LED, 0)?;
     let expander: SharedExpander = Arc::new(Mutex::new(expander));
