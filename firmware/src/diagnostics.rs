@@ -15,3 +15,10 @@ pub fn free_external_ram() -> usize {
     // SAFETY: plain query of the heap bookkeeping.
     unsafe { sys::heap_caps_get_free_size(sys::MALLOC_CAP_SPIRAM) }
 }
+
+/// Free internal RAM, in bytes.
+#[must_use]
+pub fn free_internal_ram() -> usize {
+    // SAFETY: plain query of the heap bookkeeping.
+    unsafe { sys::heap_caps_get_free_size(sys::MALLOC_CAP_INTERNAL) }
+}

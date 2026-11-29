@@ -6,6 +6,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod effects;
+pub mod playlist;
+
 use std::io::Cursor;
 use symphonia::core::audio::sample::Sample;
 use symphonia::core::codecs::audio::AudioDecoderOptions;

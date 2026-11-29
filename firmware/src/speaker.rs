@@ -38,7 +38,8 @@ impl<'d> Speaker<'d> {
         dout: impl OutputPin + 'd,
     ) -> Result<Self, EspError> {
         let config = StdConfig::new(
-            Config::default(),
+            // Without this the driver repeats its last buffers while nothing is written.
+            Config::default().auto_clear(true),
             StdClkConfig::from_sample_rate_hz(u32::from(SAMPLE_RATE_HZ)),
             StdSlotConfig::msb_slot_default(DataBitWidth::Bits16, SlotMode::Mono),
             StdGpioConfig::default(),
