@@ -76,7 +76,7 @@ backup named `butterbot`, so another ESP32 on the same machine cannot be hit by 
 
 ```sh
 task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link
+task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc
 task firmware:monitor PORT=/dev/ttyUSB0
 task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```

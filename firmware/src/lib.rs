@@ -5,4 +5,5 @@ pub mod diagnostics;
 pub mod link;
 pub mod speaker;
 pub mod speech;
+pub mod station;
 pub mod voice;
