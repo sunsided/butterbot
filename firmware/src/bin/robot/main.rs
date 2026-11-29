@@ -11,6 +11,7 @@ use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
 use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
+use butterbot_firmware::module_lights::ModuleLights;
 use butterbot_firmware::modules::{self, Connector};
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
@@ -181,7 +182,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let light = Light::start(Arc::clone(&expander), audio.clone())?;
     let modules = modules::watch(Connector {
         expander,
-        control_6: PinDriver::input(pins.gpio2, Pull::Floating)?,
+        control_6: PinDriver::input(pins.gpio2, Pull::Up)?,
         bus: I2cDriver::new(peripherals.i2c1, pins.gpio41, pins.gpio40, &config)?,
     })?;
     report("audio");
@@ -226,6 +227,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         light,
         clock,
         modules,
+        module_lights: ModuleLights::start(
+            pins.gpio39,
+            peripherals.ledc.timer1,
+            peripherals.ledc.channel1,
+        )?,
         gain: GAIN,
         microphones,
         base,

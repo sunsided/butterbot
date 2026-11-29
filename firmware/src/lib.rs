@@ -8,6 +8,7 @@ pub mod faces;
 pub mod feed;
 pub mod light;
 pub mod link;
+pub mod module_lights;
 pub mod modules;
 pub mod objects;
 pub mod robot;

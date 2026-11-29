@@ -29,6 +29,7 @@ use crate::faces;
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
+use crate::module_lights::ModuleLights;
 use crate::modules;
 use crate::objects;
 use crate::station::Station;
@@ -38,6 +39,7 @@ use bm8563::Bm8563;
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
+use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
 use butterbot_behaviour::poke::Pokes;
@@ -304,6 +306,8 @@ pub struct Parts {
     pub clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     pub modules: Receiver<modules::Event>,
+    /// The lights of the LED module.
+    pub module_lights: ModuleLights,
     /// The gain of the speaker while the robot is not muted.
     pub gain: f32,
     /// The microphones.
@@ -332,6 +336,10 @@ pub struct Robot {
     clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     modules: Receiver<modules::Event>,
+    /// The lights of the LED module.
+    module_lights: ModuleLights,
+    /// Whether the LED module is plugged in.
+    led_plugged: bool,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -380,6 +388,8 @@ impl Robot {
             light: parts.light,
             clock: parts.clock,
             modules: parts.modules,
+            module_lights: parts.module_lights,
+            led_plugged: false,
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -857,6 +867,30 @@ impl Robot {
         self.play([Sound::Speech(text)]);
     }
 
+    /// Changes the lights of the LED module, says what happened and tells the controller
+    /// as `scenario`. Without the LED module the robot says that it is missing.
+    fn lights(&mut self, scenario: Scenario, change: impl FnOnce(&mut Lights) -> Phrase) {
+        // shortcut: the speed of strobe and breathing is not stored, so it starts over
+        // after a restart; store it with the settings.
+        let missing = !self.led_plugged;
+        let phrase = if missing {
+            Phrase::LEDModuleMissingPhrases
+        } else {
+            self.module_lights.change(change)
+        };
+
+        self.say_lights(scenario, phrase, missing);
+    }
+
+    /// Says `phrase` about the lights and tells the controller, with whether the LED
+    /// module is missing.
+    fn say_lights(&mut self, scenario: Scenario, phrase: Phrase, missing: bool) {
+        if let Some((number, text)) = self.wording(phrase) {
+            self.tell(Action::Scenario(scenario), &[number, u8::from(missing)]);
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
     /// Says that a module was plugged in or taken off, and tells the controller.
     fn module_changed(&mut self, event: modules::Event) {
         // shortcut: the gas module is not told apart as "first time" or "known", because
@@ -864,6 +898,8 @@ impl Robot {
         let phrase = module::phrase(event.kind, event.inserted);
 
         log::info!("module: {event:?}");
+        self.led_plugged = event.inserted && event.kind == Some(module::Kind::Led);
+        self.module_lights.set_plugged(self.led_plugged);
 
         if let Some((number, text)) = self.wording(phrase) {
             let message = module::message(number, event.kind, event.inserted);
@@ -1077,6 +1113,16 @@ impl Robot {
             Scenario::FaceDetect if detail == 0 => return self.face(FaceSearch::Recognize),
             Scenario::FaceDetect if detail == 1 => return self.face(FaceSearch::Learn),
             Scenario::FaceDetectForget => return self.forget_face(),
+            Scenario::LedTurnOn => return self.lights(scenario, Lights::turn_on),
+            Scenario::LedTurnOff => return self.lights(scenario, Lights::turn_off),
+            Scenario::LedStrobe => return self.lights(scenario, Lights::strobe),
+            Scenario::LedBreathe => return self.lights(scenario, Lights::breathe),
+            Scenario::LedFaster => return self.lights(scenario, Lights::faster),
+            Scenario::LedSlower => return self.lights(scenario, Lights::slower),
+            // As in the C++ firmware: the "missing" phrase, but not marked as missing.
+            Scenario::LedModule => {
+                return self.say_lights(scenario, Phrase::LEDModuleMissingPhrases, false);
+            }
             Scenario::DiceRoll => return self.dice(dice::Kind::from_detail(detail)),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,

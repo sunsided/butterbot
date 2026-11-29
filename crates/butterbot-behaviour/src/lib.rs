@@ -13,6 +13,7 @@ pub mod button;
 pub mod clock;
 pub mod dice;
 pub mod light;
+pub mod lights;
 pub mod listen;
 pub mod module;
 pub mod poke;
