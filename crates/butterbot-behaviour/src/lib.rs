@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod alarm;
 pub mod battery;
 pub mod button;
 pub mod climate;

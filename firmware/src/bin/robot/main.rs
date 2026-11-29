@@ -6,6 +6,7 @@
 
 use bm8563::{Bm8563, DateTime};
 use butterbot_behaviour::lights::Lights;
+use butterbot_firmware::alarm::Alarm;
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::battery::{self, EXPANDER_CALIB_EN};
@@ -259,6 +260,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         expander,
         base: base.clone(),
     })?;
+    let (alarm, intrusions) = Alarm::start(pins.gpio38)?;
     let parts = Parts {
         link,
         events,
@@ -266,6 +268,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         light,
         clock,
         modules,
+        alarm,
+        intrusions,
         battery,
         motions,
         bottom_sensor,

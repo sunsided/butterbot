@@ -23,6 +23,7 @@
 //! Not ported yet: the routines the robot starts by itself, most scenarios, and switching
 //! off with the power button.
 
+use crate::alarm::Alarm;
 use crate::audio::{Audio, Sound};
 use crate::base::{Base, BusDevice};
 use crate::battery;
@@ -40,6 +41,7 @@ use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
 use bm8563::Bm8563;
+use butterbot_behaviour::alarm;
 use butterbot_behaviour::battery::{Charge, Level, Remark, ShutdownReason, status_message};
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
@@ -332,6 +334,10 @@ pub struct Parts {
     pub clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     pub modules: Receiver<modules::Event>,
+    /// The alarm module.
+    pub alarm: Alarm,
+    /// What the armed alarm module sees: motion, or its end.
+    pub intrusions: Receiver<bool>,
     /// What changes about the battery.
     pub battery: Receiver<battery::Event>,
     /// What happens to the robot off the ground.
@@ -358,6 +364,18 @@ pub struct Parts {
     pub system_events: EspSystemEventLoop,
 }
 
+/// What the robot knows about the battery.
+struct Power {
+    /// How full the battery is, once it is known.
+    level: Option<Level>,
+    /// Whether the charger is connected.
+    charge: Charge,
+    /// Whether the robot warned about the low battery since it was last charged.
+    low_reported: bool,
+    /// What the robot has to say about the battery as soon as it is idle.
+    remark: Option<Remark>,
+}
+
 /// The robot and what its routines work with.
 pub struct Robot {
     /// The link to the controller.
@@ -372,16 +390,16 @@ pub struct Robot {
     clock: Bm8563<BusDevice>,
     /// Modules that are plugged in or taken off.
     modules: Receiver<modules::Event>,
+    /// The alarm module.
+    alarm: Alarm,
+    /// What the armed alarm module sees: motion, or its end.
+    intrusions: Receiver<bool>,
+    /// Whether the robot last called out an intruder.
+    intruder: bool,
     /// What changes about the battery.
     battery: Receiver<battery::Event>,
-    /// How full the battery is, once it is known.
-    level: Option<Level>,
-    /// Whether the charger is connected.
-    charge: Charge,
-    /// Whether the robot warned about the low battery since it was last charged.
-    low_reported: bool,
-    /// What the robot has to say about the battery as soon as it is idle.
-    battery_remark: Option<Remark>,
+    /// What the robot knows about the battery.
+    power: Power,
     /// What happens to the robot off the ground.
     motions: Receiver<Motion>,
     /// How the sensor under the robot is used; shared with the thread behind `motions`.
@@ -444,11 +462,16 @@ impl Robot {
             light: parts.light,
             clock: parts.clock,
             modules: parts.modules,
+            alarm: parts.alarm,
+            intrusions: parts.intrusions,
+            intruder: false,
             battery: parts.battery,
-            level: None,
-            charge: Charge::Unplugged,
-            low_reported: false,
-            battery_remark: None,
+            power: Power {
+                level: None,
+                charge: Charge::Unplugged,
+                low_reported: false,
+                remark: None,
+            },
             motions: parts.motions,
             bottom_sensor: parts.bottom_sensor,
             settings: parts.settings,
@@ -517,8 +540,16 @@ impl Robot {
                 self.on_battery(event);
             }
 
+            // Motion that came and went while the robot was busy is no news.
             if self.state == State::Idle
-                && let Some(remark) = self.battery_remark.take()
+                && let Some(detected) = self.intrusions.try_iter().last()
+                && detected != self.intruder
+            {
+                self.intruder(detected);
+            }
+
+            if self.state == State::Idle
+                && let Some(remark) = self.power.remark.take()
             {
                 self.battery_remark(remark);
             }
@@ -1087,7 +1118,7 @@ impl Robot {
     fn on_battery(&mut self, event: battery::Event) {
         match event {
             battery::Event::Charge(charge) => {
-                self.charge = charge;
+                self.power.charge = charge;
 
                 let remark = match charge {
                     Charge::Unplugged => None,
@@ -1097,20 +1128,20 @@ impl Robot {
 
                 // The first report is the state at the start, which is no news; the
                 // level is not known before it.
-                if remark.is_some() && self.level.is_some() {
-                    self.low_reported = false;
-                    self.battery_remark = remark;
+                if remark.is_some() && self.power.level.is_some() {
+                    self.power.low_reported = false;
+                    self.power.remark = remark;
                 }
             }
             battery::Event::Level(level) => {
-                self.level = Some(level);
+                self.power.level = Some(level);
 
-                if level == Level::VeryLow && !self.low_reported {
-                    self.low_reported = true;
-                    self.battery_remark = Some(Remark::Low);
+                if level == Level::VeryLow && !self.power.low_reported {
+                    self.power.low_reported = true;
+                    self.power.remark = Some(Remark::Low);
                 }
 
-                if level == Level::Critical && self.charge == Charge::Unplugged {
+                if level == Level::Critical && self.power.charge == Charge::Unplugged {
                     self.tell_battery();
                     self.shut_down(ShutdownReason::Battery);
                 }
@@ -1144,10 +1175,10 @@ impl Robot {
     /// Tells the controller how full the battery is and whether the charger is
     /// connected, once the level is known.
     fn tell_battery(&self) {
-        if let Some(level) = self.level {
+        if let Some(level) = self.power.level {
             self.tell(
                 Action::Idle(Idle::BatteryLevel),
-                &status_message(level, self.charge),
+                &status_message(level, self.power.charge),
             );
         }
     }
@@ -1297,6 +1328,35 @@ impl Robot {
         }
     }
 
+    /// Arms or disarms the alarm module, says so and tells the controller. Without the
+    /// module the robot says that it is missing.
+    fn arm_alarm(&mut self, scenario: Scenario, arm: bool) {
+        let missing = self.plugged != Some(module::Kind::Motion);
+
+        self.alarm.arm(arm && !missing);
+        self.intruder = false;
+
+        if let Some((number, text)) = self.wording(alarm::command_phrase(arm, missing)) {
+            self.tell(Action::Scenario(scenario), &alarm::message(number, missing));
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Calls out an intruder, or that the intruder is gone, and tells the controller.
+    fn intruder(&mut self, detected: bool) {
+        self.intruder = detected;
+
+        if let Some((number, text)) = self.wording(alarm::intruder_phrase(detected)) {
+            self.tell(
+                Action::Idle(Idle::Intruder),
+                &alarm::message(number, detected),
+            );
+            self.play([Sound::Speech(text.into())]);
+        }
+
+        self.become_idle();
+    }
+
     /// Says that a module was plugged in or taken off, and tells the controller.
     fn module_changed(&mut self, event: modules::Event) {
         // shortcut: the gas module is not told apart as "first time" or "known", because
@@ -1307,6 +1367,9 @@ impl Robot {
         self.plugged = event.kind.filter(|_| event.inserted);
         self.module_lights
             .set_plugged(self.plugged == Some(module::Kind::Led));
+        self.alarm
+            .set_plugged(self.plugged == Some(module::Kind::Motion));
+        self.intruder = false;
 
         if let Some((number, text)) = self.wording(phrase) {
             let message = module::message(number, event.kind, event.inserted);
@@ -1524,6 +1587,8 @@ impl Robot {
                 return self.set_activity(settings::activity_of_detail(detail));
             }
             Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
+            Scenario::IntruderDetectionOn => return self.arm_alarm(scenario, true),
+            Scenario::IntruderDetectionOff => return self.arm_alarm(scenario, false),
             Scenario::TempHumModule => return self.climate(),
             Scenario::TempHumScaleCelsius => return self.set_scale(scenario, Scale::Celsius),
             Scenario::TempHumScaleFahrenheit => {

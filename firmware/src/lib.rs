@@ -1,5 +1,6 @@
 //! Parts of the robot firmware that more than one binary uses.
 
+pub mod alarm;
 pub mod audio;
 pub mod base;
 pub mod battery;
