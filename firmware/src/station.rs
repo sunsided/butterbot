@@ -117,6 +117,12 @@ impl Station {
         Ok(joined?)
     }
 
+    /// Whether the robot is in a network right now.
+    #[must_use]
+    pub fn is_joined(&self) -> bool {
+        self.wifi.is_connected().unwrap_or(false)
+    }
+
     /// Leaves the network and switches the radio off. Does nothing if it is off already.
     pub fn leave(&mut self) {
         if let Err(error) = self.wifi.stop() {

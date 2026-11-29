@@ -1,75 +1,213 @@
-//! Phase 4, second step: remote control without motors.
+//! Phase 4, third step: remote control.
 //!
 //! When the controller starts remote control, the robot joins its Wi-Fi network and reports
 //! that there is no camera feed. The controller then opens its remote-control screen and
-//! sends the joystick position, which is logged. Nothing is carried out: the motors stay
-//! off.
+//! sends the joystick position, which the robot turns into motor speeds.
+//!
+//! ```mermaid
+//! stateDiagram-v2
+//!     [*] --> Idle
+//!     Idle --> Driving: EnterRc, network joined
+//!     Driving --> Idle: ExitRc
+//!     Driving --> Idle: controller or network lost
+//! ```
+//!
+//! The motors only run while driving, and stop on every way out of it. Their speed is
+//! limited to [`SPEED_LIMIT`], because this build is for checks on a desk.
 
+use butterbot_base_board::{BaseBoard, Event as BaseEvent, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
 use butterbot_firmware::diagnostics::free_internal_ram;
 use butterbot_firmware::link::{Event, Link};
 use butterbot_firmware::station::Station;
-use butterbot_protocol::{Action, Command, Message, Network, Rc};
+use butterbot_protocol::{Action, Command, Drive, Message, Network, Rc};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::delay::FreeRtos;
+use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use std::error::Error;
 use std::sync::Arc;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
+
+/// Speed of the main I²C bus.
+const I2C_KILOHERTZ: u32 = 400;
+
+/// Highest motor speed this build commands, of 100. The C++ firmware has no such limit.
+const SPEED_LIMIT: i8 = 60;
+
+/// Interval of the repeated motor command. The base board stops the motors by itself when
+/// the command stays away for twice as long.
+const KEEP_ALIVE: Duration = Duration::from_millis(MOTOR_KEEP_ALIVE_MS as u64);
+
+/// The base board on the main I²C bus.
+type Base = BaseBoard<I2cDriver<'static>>;
+
+/// The robot under remote control.
+struct Remote {
+    /// The link to the controller.
+    link: Arc<Link>,
+    /// The Wi-Fi station.
+    station: Station,
+    /// The base board with the motors.
+    base: Base,
+    /// Whether the controller drives the robot right now.
+    driving: bool,
+    /// The speeds the motors are commanded to, left and right.
+    speeds: (i8, i8),
+}
+
+impl Remote {
+    /// Reacts to an event of the link.
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Command(Command::EnterRc(network)) => self.enter(&network),
+            Event::Command(Command::ExitRc) | Event::Disconnected => {
+                log::info!("{event:?}");
+                self.exit();
+            }
+            Event::Command(Command::Drive(drive)) if self.driving => self.drive(drive),
+            _ => log::info!("{event:?}"),
+        }
+    }
+
+    /// Joins the network of the controller and tells it that no camera feed will come.
+    fn enter(&mut self, network: &Network) {
+        log::info!("joining \"{}\"", String::from_utf8_lossy(network.ssid()));
+
+        match self.station.join(network) {
+            Ok(address) => log::info!("joined as {address}"),
+            Err(error) => {
+                log::error!("cannot join: {error}");
+                return;
+            }
+        }
+
+        self.driving = true;
+
+        let no_feed = Message {
+            action: Action::Rc(Rc::FeedStatus),
+            payload: vec![0],
+        };
+
+        if let Err(error) = self.link.send(&no_feed) {
+            log::error!("cannot report the feed status: {error}");
+        }
+    }
+
+    /// Ends remote control: stops the motors and leaves the network.
+    fn exit(&mut self) {
+        self.driving = false;
+        self.set_speeds((0, 0));
+        self.station.leave();
+    }
+
+    /// Takes a new joystick position.
+    fn drive(&mut self, drive: Drive) {
+        let (left, right) = drive.motor_speeds();
+        let speeds = (limit(left), limit(right));
+
+        if speeds != self.speeds {
+            log::info!("{drive:?}: motors {speeds:?}");
+        }
+
+        self.set_speeds(speeds);
+    }
+
+    /// Commands the motors.
+    fn set_speeds(&mut self, speeds: (i8, i8)) {
+        self.speeds = speeds;
+
+        if let Err(error) = self.base.set_motors(speeds.0, speeds.1) {
+            log::error!("cannot command the motors: {error:?}");
+        }
+    }
+
+    /// Runs between events: repeats the motor command, and ends remote control when the
+    /// network is gone.
+    fn tick(&mut self) {
+        if self.driving && !self.station.is_joined() {
+            log::warn!("network lost");
+            self.exit();
+        }
+
+        if self.speeds != (0, 0) {
+            self.set_speeds(self.speeds);
+        }
+
+        self.log_base_events();
+    }
+
+    /// Logs what the base board reports, such as a change at a proximity sensor.
+    fn log_base_events(&mut self) {
+        let mut events = [BaseEvent::Unknown([0; BaseEvent::WIRE_LEN]); MAX_EVENTS];
+
+        match self.base.read_events(&mut events) {
+            Ok(count) => {
+                for event in &events[..count] {
+                    log::info!("base board: {event:?}");
+                }
+            }
+            Err(error) => log::error!("cannot read the base board events: {error:?}"),
+        }
+    }
+}
+
+/// Limits a motor speed to [`SPEED_LIMIT`].
+fn limit(speed: i8) -> i8 {
+    speed.clamp(-SPEED_LIMIT, SPEED_LIMIT)
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
 
     let peripherals = Peripherals::take()?;
+    let pins = peripherals.pins;
     let (wifi_modem, bluetooth_modem) = peripherals.modem.split();
+
+    let config = I2cConfig::new().baudrate(I2C_KILOHERTZ.kHz().into());
+    let bus = I2cDriver::new(peripherals.i2c0, pins.gpio47, pins.gpio48, &config)?;
+    let mut base = BaseBoard::new(bus);
+
+    // The reset stops the motors, whatever ran before.
+    base.reset(&mut FreeRtos)
+        .map_err(|error| format!("base board: {error:?}"))?;
 
     // Never `take()`: it erases the partition when it is full or has a newer format, and
     // the partition holds the bonds and settings of the stock firmware.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
     let driver = Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?);
     let (link, events) = Link::start(driver)?;
-    let mut station = Station::new(wifi_modem, EspSystemEventLoop::take()?)?;
+    let station = Station::new(wifi_modem, EspSystemEventLoop::take()?)?;
 
-    log::info!("{} bytes of internal RAM free", free_internal_ram());
-
-    for event in events {
-        match event {
-            Event::Command(Command::EnterRc(network)) => enter(&link, &mut station, &network),
-            Event::Command(Command::ExitRc) | Event::Disconnected => {
-                log::info!("{event:?}: leaving the network");
-                station.leave();
-            }
-            _ => log::info!("{event:?}"),
-        }
-    }
-
-    Ok(())
-}
-
-/// Joins the network of the controller and tells it that no camera feed will come.
-fn enter(link: &Link, station: &mut Station, network: &Network) {
-    log::info!("joining \"{}\"", String::from_utf8_lossy(network.ssid()));
-
-    match station.join(network) {
-        Ok(address) => {
-            log::info!(
-                "joined as {address}; {} bytes of internal RAM free",
-                free_internal_ram()
-            );
-        }
-        Err(error) => {
-            log::error!("cannot join: {error}");
-            return;
-        }
-    }
-
-    let no_feed = Message {
-        action: Action::Rc(Rc::FeedStatus),
-        payload: vec![0],
+    let mut remote = Remote {
+        link,
+        station,
+        base,
+        driving: false,
+        speeds: (0, 0),
     };
 
-    if let Err(error) = link.send(&no_feed) {
-        log::error!("cannot report the feed status: {error}");
+    log::info!(
+        "remote control ready, motors limited to {SPEED_LIMIT} of 100; {} bytes of internal RAM free",
+        free_internal_ram()
+    );
+
+    loop {
+        match events.recv_timeout(KEEP_ALIVE) {
+            Ok(event) => remote.handle(event),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+
+        remote.tick();
     }
+
+    remote.exit();
+
+    Ok(())
 }
