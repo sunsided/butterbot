@@ -22,6 +22,53 @@ it does not replace the stock firmware yet.
 | [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
 | [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
 
+## The hardware
+
+The robot has two boards: the head, which holds the processor and everything that senses and
+speaks, and the base with the motors and the battery. Modules plug into the top of the head.
+The part names below are from the schematics of CircuitMess in [`docs/hardware/`](docs/hardware)
+and from the stock firmware.
+
+**Head**
+
+| Part | What it does |
+|---|---|
+| ESP32-S3R8 | Processor with Wi-Fi, Bluetooth LE and 8 MB of PSRAM |
+| W25Q128 | 16 MB of flash: firmware, speech and vision models, sounds, settings |
+| CH340C | USB to serial, for flashing and the log |
+| OV3660 | Camera; the firmware reads pictures of 128 by 128 pixels. Its centre is the power button |
+| PDM microphone, MAX98357A | Voice in, and the amplifier of the speaker |
+| XL9555 | 16-bit I/O expander (TCA9555 compatible) on I²C: status light, amplifier, module pins |
+| PCF8563 or BM8563 | Real-time clock on I²C |
+| SC7A20 | Accelerometer on I²C: picked up, shaken, tipped over |
+
+**Base**
+
+| Part | What it does |
+|---|---|
+| APM32E030 | Microcontroller with its own firmware; the head talks to it over I²C at address 0x69 |
+| TC1508S | Driver of the two track motors |
+| Infrared distance sensors | One to the front, one to the floor (the edge of the desk) |
+| Battery and TP4054 | Single cell, charged over USB-C; the base measures its voltage |
+
+**Modules**
+
+A module plugs into a 20-pin connector with I²C, five I/O pins, one analog input and six
+pins that tell the robot which module it is.
+
+| Module | Part |
+|---|---|
+| LED | Six white LEDs |
+| Temperature and humidity | AHT20 on I²C |
+| Gas | MQ-135 on the analog input |
+| Infrared | Receiver and transmitter, to learn and replay remote controls |
+| Alarm | Motion sensor with a red and a green LED |
+| Perfboard | Empty, for own circuits |
+
+The handheld controller is a separate device with its own firmware; it talks to the robot
+over Bluetooth, and receives the camera picture over its own Wi-Fi network during remote
+control.
+
 ## Chip crates
 
 Each chip has a `-registers` crate with a typed register map, built on [`hardware-registers`],

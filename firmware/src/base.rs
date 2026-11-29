@@ -4,6 +4,7 @@
 //! own does that, so that whoever drives may block, for example while the robot speaks. The
 //! same thread collects what the base board reports.
 
+use crate::threads::with_external_stacks;
 use butterbot_base_board::{BaseBoard, Event, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -107,10 +108,11 @@ impl Base {
         let (events, receiver) = channel();
         let for_thread = Arc::clone(&shared);
 
-        thread::Builder::new()
+        let builder = thread::Builder::new()
             .name("base".into())
-            .stack_size(STACK_SIZE)
-            .spawn(move || run(&for_thread, &events))
+            .stack_size(STACK_SIZE);
+
+        with_external_stacks(|| builder.spawn(move || run(&for_thread, &events)))
             .map_err(Error::Thread)?;
 
         Ok((Self { shared }, receiver))

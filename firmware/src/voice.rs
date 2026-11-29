@@ -8,6 +8,7 @@ pub mod afe;
 pub mod microphones;
 pub mod recognizer;
 
+use crate::threads::with_external_stacks;
 use afe::Afe;
 use butterbot_voice::ABORT_PHRASES;
 use butterbot_voice::fuzzy::{Phrase, best_match};
@@ -139,10 +140,12 @@ impl<'d> Listener<'d> {
         recognizer.restart();
 
         std::thread::scope(|scope| {
-            let feeder = std::thread::Builder::new()
+            let builder = std::thread::Builder::new()
                 .name("afe-feed".into())
-                .stack_size(FEED_STACK_BYTES)
-                .spawn_scoped(scope, || feed(microphones, afe, &stop));
+                .stack_size(FEED_STACK_BYTES);
+            let feeder = with_external_stacks(|| {
+                builder.spawn_scoped(scope, || feed(microphones, afe, &stop))
+            });
 
             let heard = match feeder {
                 Ok(_) => recognize(afe, recognizer, phrases),

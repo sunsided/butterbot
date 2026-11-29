@@ -128,32 +128,35 @@ impl Voice {
         let (requests, wanted) = channel::<()>();
         let (answers, heard) = channel();
 
-        thread::Builder::new()
+        let builder = thread::Builder::new()
             .name("voice".into())
-            .stack_size(VOICE_STACK_BYTES)
-            .spawn(move || {
-                let commands = ACTIVATIONS
-                    .iter()
-                    .map(|activation| (activation.text, activation.phrase()));
-                let listener = Listener::new(microphones)
-                    .and_then(|mut listener| listener.set_commands(commands).map(|_| listener));
+            .stack_size(VOICE_STACK_BYTES);
 
-                let mut listener = match listener {
-                    Ok(listener) => listener,
-                    Err(error) => {
-                        log::error!("no voice commands: {error}");
-                        return;
-                    }
-                };
+        // Internal stack: loading the speech models maps flash, which freezes the cache and
+        // with it external RAM.
+        builder.spawn(move || {
+            let commands = ACTIVATIONS
+                .iter()
+                .map(|activation| (activation.text, activation.phrase()));
+            let listener = Listener::new(microphones)
+                .and_then(|mut listener| listener.set_commands(commands).map(|_| listener));
 
-                log::info!("voice commands ready");
-
-                while wanted.recv().is_ok() {
-                    if answers.send(listener.listen()).is_err() {
-                        break;
-                    }
+            let mut listener = match listener {
+                Ok(listener) => listener,
+                Err(error) => {
+                    log::error!("no voice commands: {error}");
+                    return;
                 }
-            })?;
+            };
+
+            log::info!("voice commands ready");
+
+            while wanted.recv().is_ok() {
+                if answers.send(listener.listen()).is_err() {
+                    break;
+                }
+            }
+        })?;
 
         Ok(Self {
             requests,

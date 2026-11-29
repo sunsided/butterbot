@@ -12,4 +12,5 @@ pub mod robot;
 pub mod speaker;
 pub mod speech;
 pub mod station;
+pub mod threads;
 pub mod voice;

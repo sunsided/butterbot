@@ -11,6 +11,7 @@ use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unus
 use butterbot_firmware::link::Link;
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
+use butterbot_firmware::threads::with_external_stacks;
 use butterbot_firmware::voice::microphones::Microphones;
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::bt::BtDriver;
@@ -43,8 +44,16 @@ const REPORT_EVERY: Duration = Duration::from_secs(10);
 
 /// Logs the free memory after a part has started.
 fn report(part: &str) {
+    // SAFETY: the calls have no preconditions.
+    let (largest, lowest) = unsafe {
+        (
+            sys::heap_caps_get_largest_free_block(sys::MALLOC_CAP_INTERNAL),
+            sys::heap_caps_get_minimum_free_size(sys::MALLOC_CAP_INTERNAL),
+        )
+    };
+
     log::info!(
-        "after {part}: {} bytes internal, {} bytes external RAM free; {} bytes of this stack unused",
+        "after {part}: {} bytes internal (largest block {largest}, lowest so far {lowest}), {} bytes external RAM free; {} bytes of this stack unused",
         free_internal_ram(),
         free_external_ram(),
         unused_stack()
@@ -111,10 +120,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     report("Bluetooth");
 
     // Reported by a thread of its own, because the behaviour blocks while the robot speaks.
-    thread::Builder::new()
+    let reporter = thread::Builder::new()
         .name("report".into())
-        .stack_size(REPORT_STACK_BYTES)
-        .spawn(move || {
+        .stack_size(REPORT_STACK_BYTES);
+
+    with_external_stacks(|| {
+        reporter.spawn(move || {
             loop {
                 thread::sleep(REPORT_EVERY);
                 report("a while");
@@ -123,7 +134,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                     log::info!("base board: {event:?}");
                 }
             }
-        })?;
+        })
+    })?;
 
     let parts = Parts {
         link,
