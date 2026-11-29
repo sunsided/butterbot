@@ -1,0 +1,4 @@
+dependencies:
+  espressif/esp-tflite-micro: "1.3.5"
+  # Pinned as in the C++ firmware; the runtime itself would take any newer version.
+  espressif/esp-nn: "1.1.2"

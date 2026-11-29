@@ -65,6 +65,13 @@ component_dirs = "vendor/faces"
 bindings_header = "vendor/faces/include/faces.h"
 bindings_module = "faces"
 
+# TensorFlow Lite Micro behind a C interface, for the model that names objects. See
+# vendor/README.md.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = "vendor/objects"
+bindings_header = "vendor/objects/include/objects.h"
+bindings_module = "objects"
+
 # Same rules as the host workspace, except that FFI needs `unsafe`.
 [lints.rust]
 missing_docs = "deny"

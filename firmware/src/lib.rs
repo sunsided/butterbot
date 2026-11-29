@@ -6,6 +6,7 @@ pub mod diagnostics;
 pub mod faces;
 pub mod feed;
 pub mod link;
+pub mod objects;
 pub mod speaker;
 pub mod speech;
 pub mod station;

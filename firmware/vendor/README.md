@@ -46,3 +46,10 @@ Not vendored code: a C interface, written for this repository, to the face detec
 Espressif (`espressif/esp-dl`, `espressif/human_face_detect`, `espressif/human_face_recognition`),
 which is C++. The build downloads those components in the versions the C++ firmware uses;
 `faces/idf_component.yml` lists them.
+
+## objects
+
+Not vendored code: a C interface, written for this repository, to TensorFlow Lite Micro
+(`espressif/esp-tflite-micro`), which is C++. The build downloads it in the version the C++
+firmware uses. `objects/idf_component.yml` also pins `espressif/esp-nn` to the version of
+the C++ firmware: with a newer one the model was five times slower on the robot.
