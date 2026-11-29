@@ -9,3 +9,4 @@
 #![forbid(unsafe_code)]
 
 pub mod face;
+pub mod object;
