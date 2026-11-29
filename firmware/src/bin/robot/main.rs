@@ -1,21 +1,22 @@
 //! Phase 6: the robot as a whole, as far as it is ported.
 //!
 //! Starts every part of the robot in one program and hands them to the behaviour in
-//! [`butterbot_firmware::robot`]. The robot does not move, speak by itself, or change what
-//! is stored.
+//! [`butterbot_firmware::robot`]. The robot moves only in remote control, and does not
+//! speak by itself or change what is stored.
 
 use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
 use butterbot_firmware::link::Link;
-use butterbot_firmware::robot::Robot;
+use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
 use butterbot_firmware::voice::microphones::Microphones;
 use embedded_hal_bus::i2c::MutexDevice;
 use esp_idf_svc::bt::BtDriver;
+use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::fs::spiffs::Spiffs;
-use esp_idf_svc::hal::gpio::PinDriver;
+use esp_idf_svc::hal::gpio::{PinDriver, Pull};
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
@@ -23,7 +24,7 @@ use esp_idf_svc::io::vfs::MountedSpiffs;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use std::error::Error;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 use tca9555_ng::Tca9555;
@@ -57,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let peripherals = Peripherals::take()?;
     let pins = peripherals.pins;
     // Wi-Fi is not started here: its driver takes 43 KB of internal RAM, which the robot
-    // needs while it speaks and listens. Remote control will start it when it begins.
+    // needs while it speaks and listens. Remote control starts it when it begins.
     let (_wifi_modem, bluetooth_modem) = peripherals.modem.split();
     report("start");
 
@@ -72,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     expander.make_outputs(EXPANDER_AMP_ENABLE, 0)?;
 
     // The reset stops the motors, whatever ran before. Nothing here starts them.
-    let (_base, base_events) = Base::start(bus)?;
+    let (base, base_events) = Base::start(bus)?;
     report("the base board");
 
     // SAFETY: nothing else in this firmware touches the storage partition.
@@ -96,9 +97,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let microphones = Microphones::new(peripherals.i2s0, pins.gpio46, pins.gpio1)?;
 
-    let _camera = Camera::start(PinDriver::output(pins.gpio18)?)
+    let camera = Camera::start(PinDriver::output(pins.gpio18)?)
         .inspect_err(|error| log::error!("no camera: {error}"))
-        .ok();
+        .ok()
+        .map(|camera| Arc::new(Mutex::new(camera)));
     report("the camera");
 
     // Never `take()`: it erases the partition when it is full or has a newer format, and
@@ -123,7 +125,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         })?;
 
-    Robot::new(link, events, audio, microphones)?.run();
+    let parts = Parts {
+        link,
+        events,
+        audio,
+        gain: GAIN,
+        microphones,
+        base,
+        camera,
+        button: PinDriver::input(pins.gpio42, Pull::Floating)?,
+        system_events: EspSystemEventLoop::take()?,
+    };
+
+    Robot::new(parts)?.run();
 
     Ok(())
 }

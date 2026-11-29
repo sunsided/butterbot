@@ -11,21 +11,36 @@
 //!     Listening --> Idle: nothing understood, or called off
 //!     Listening --> Idle: command understood, routine done
 //!     Idle --> Idle: poke or scenario command, routine done
+//!     Idle --> Driving: EnterRc, network joined
+//!     Listening --> Driving: EnterRc, network joined
+//!     Driving --> Idle: ExitRc, controller or network lost
 //! ```
 //!
-//! Not ported yet: the routines the robot starts by itself, most scenarios, remote control
-//! from here, and the power button.
+//! As in the C++ firmware, the motors hold the last joystick position until the next one
+//! comes; they stop when remote control ends, or when the controller or its network is
+//! lost.
+//!
+//! Not ported yet: the routines the robot starts by itself, most scenarios, and switching
+//! off with the power button.
 
 use crate::audio::{Audio, Sound};
-use crate::link::{Event, Link};
+use crate::base::Base;
+use crate::feed::{Feed, SharedCamera};
+use crate::link::{Channel, Event, Link};
+use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
+use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::poke::Pokes;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX};
-use butterbot_protocol::{Action, Command, Idle, Message, Scenario};
+use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
 use butterbot_voice::activations::ACTIVATIONS;
+use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::gpio::{Input, PinDriver};
+use esp_idf_svc::hal::modem::WifiModem;
 use esp_idf_svc::sys;
+use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -35,8 +50,55 @@ use std::time::{Duration, Instant};
 /// Longest time the robot waits for its own sounds to end.
 const SOUND_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How often the behaviour looks for what the voice thread heard while nothing else happens.
-const POLL: Duration = Duration::from_millis(100);
+/// How often the behaviour looks at the power button and for what the voice thread heard
+/// while nothing else happens.
+const POLL: Duration = Duration::from_millis(20);
+
+/// Highest motor speed in remote control, of 100: a limit of this port, for the desk.
+const SPEED_LIMIT: i8 = 60;
+
+/// The sounds one of which the robot plays in remote control when the controller asks.
+const RC_SOUNDS: [&str; 21] = [
+    "/spiffs/listen/lasers1/phaseJump1.aac",
+    "/spiffs/listen/lasers1/phaseJump2.aac",
+    "/spiffs/listen/lasers1/phaseJump3.aac",
+    "/spiffs/listen/lasers1/phaseJump4.aac",
+    "/spiffs/listen/lasers1/phaseJump5.aac",
+    "/spiffs/listen/lasers1/phaserDown1.aac",
+    "/spiffs/listen/lasers1/phaserDown2.aac",
+    "/spiffs/listen/lasers1/phaserDown3.aac",
+    "/spiffs/listen/lasers2/laser1.aac",
+    "/spiffs/listen/lasers2/laser2.aac",
+    "/spiffs/listen/lasers2/laser3.aac",
+    "/spiffs/listen/lasers2/laser4.aac",
+    "/spiffs/listen/lasers2/laser5.aac",
+    "/spiffs/listen/lasers2/laser6.aac",
+    "/spiffs/listen/lasers2/laser7.aac",
+    "/spiffs/listen/lasers2/laser8.aac",
+    "/spiffs/listen/lasers2/laser9.aac",
+    "/spiffs/listen/robot/robot_1.aac",
+    "/spiffs/listen/robot/robot_2.aac",
+    "/spiffs/listen/robot/robot_3.aac",
+    "/spiffs/listen/robot/robot_4.aac",
+];
+
+/// How many of [`RC_SOUNDS`], from the start, the robot chooses from when it may speak
+/// again.
+const UNMUTE_SOUNDS: usize = 8;
+
+/// Free internal RAM in bytes.
+fn free_internal() -> usize {
+    // SAFETY: the call has no preconditions.
+    unsafe { sys::heap_caps_get_free_size(sys::MALLOC_CAP_INTERNAL) }
+}
+
+/// Scales a motor speed of the C++ firmware down so that its full speed becomes
+/// [`SPEED_LIMIT`]. Both motors keep their ratio, and with it the curve the robot drives.
+fn scale(speed: i8) -> i8 {
+    let scaled = i16::from(speed) * i16::from(SPEED_LIMIT) / 100;
+
+    i8::try_from(scaled).unwrap_or(0)
+}
 
 /// Stack of the thread that listens for voice commands, in bytes.
 const VOICE_STACK_BYTES: usize = 8 * 1024;
@@ -108,6 +170,39 @@ enum State {
     Idle,
     /// Listening for a voice command.
     Listening,
+    /// Driven by the controller.
+    Driving,
+}
+
+/// What remote control needs while it runs. Dropping it stops the camera feed and Wi-Fi.
+struct Remote {
+    /// The camera feed to the controller; `None` without a camera. Declared first: it
+    /// stops before the network goes.
+    _feed: Option<Feed>,
+    /// The Wi-Fi network of the controller.
+    station: Station,
+}
+
+/// The parts of the robot the behaviour works with.
+pub struct Parts {
+    /// The link to the controller.
+    pub link: Arc<Link>,
+    /// What comes over the link.
+    pub events: Receiver<Event>,
+    /// The speaker.
+    pub audio: Audio,
+    /// The gain of the speaker while the robot is not muted.
+    pub gain: f32,
+    /// The microphones.
+    pub microphones: Microphones<'static>,
+    /// The motors.
+    pub base: Base,
+    /// The camera; `None` if it did not start.
+    pub camera: Option<SharedCamera>,
+    /// The power button; high while pressed.
+    pub button: PinDriver<'static, Input>,
+    /// The event loop of the system, for Wi-Fi.
+    pub system_events: EspSystemEventLoop,
 }
 
 /// The robot and what its routines work with.
@@ -118,6 +213,28 @@ pub struct Robot {
     events: Receiver<Event>,
     /// The speaker.
     audio: Audio,
+    /// The gain of the speaker while the robot is not muted.
+    gain: f32,
+    /// Whether the controller told the robot to be quiet.
+    muted: bool,
+    /// The motors.
+    base: Base,
+    /// The camera; `None` if it did not start.
+    camera: Option<SharedCamera>,
+    /// The power button; high while pressed.
+    button_pin: PinDriver<'static, Input>,
+    /// The power button from reading to reading.
+    button: Button,
+    /// The event loop of the system, for Wi-Fi.
+    system_events: EspSystemEventLoop,
+    /// Remote control, while it runs.
+    remote: Option<Remote>,
+    /// The motor speeds commanded last, for the log.
+    speeds: (i8, i8),
+    /// Whether the next release of the power button belongs to a press that was used up.
+    release_used: bool,
+    /// What came over the link while a routine ran and still counts, oldest first.
+    pending: VecDeque<Event>,
     /// The thread that listens for voice commands.
     voice: Voice,
     /// Chooses the wordings of what the robot says.
@@ -136,17 +253,23 @@ impl Robot {
     /// # Errors
     ///
     /// Fails if that thread cannot be created.
-    pub fn new(
-        link: Arc<Link>,
-        events: Receiver<Event>,
-        audio: Audio,
-        microphones: Microphones<'static>,
-    ) -> io::Result<Self> {
+    pub fn new(parts: Parts) -> io::Result<Self> {
         Ok(Self {
-            link,
-            events,
-            audio,
-            voice: Voice::start(microphones)?,
+            link: parts.link,
+            events: parts.events,
+            audio: parts.audio,
+            gain: parts.gain,
+            muted: false,
+            base: parts.base,
+            camera: parts.camera,
+            button_pin: parts.button,
+            button: Button::new(),
+            system_events: parts.system_events,
+            remote: None,
+            speeds: (0, 0),
+            release_used: false,
+            pending: VecDeque::new(),
+            voice: Voice::start(parts.microphones)?,
             picker: Picker::new(),
             pokes: Pokes::new(),
             started: Instant::now(),
@@ -154,18 +277,41 @@ impl Robot {
         })
     }
 
+    /// Milliseconds since the robot started.
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
     /// Runs the behaviour until the link is gone, which does not happen in practice.
     pub fn run(&mut self) {
         loop {
-            match self.events.recv_timeout(POLL) {
-                Ok(event) => self.on_event(&event),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
+            if let Some(event) = self.pending.pop_front() {
+                self.on_event(&event);
+            } else {
+                match self.events.recv_timeout(POLL) {
+                    Ok(event) => self.on_event(&event),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
             }
 
             if let Ok(heard) = self.voice.heard.try_recv() {
                 self.voice.busy = false;
                 self.on_heard(&heard);
+            }
+
+            if let Some(action) = self.button.update(self.button_pin.is_high(), self.now_ms()) {
+                self.on_button(action);
+            }
+
+            let network_lost = self
+                .remote
+                .as_ref()
+                .is_some_and(|remote| !remote.station.is_joined());
+
+            if network_lost {
+                log::warn!("network lost");
+                self.stop_driving();
             }
         }
     }
@@ -205,21 +351,21 @@ impl Robot {
         }
     }
 
-    /// Goes back to idle after a routine. Pokes that came while the routine ran are stale
-    /// and dropped, as in the C++ firmware; everything else still counts.
+    /// Goes back to idle after a routine. Pokes and joystick positions that came while the
+    /// routine ran are stale and dropped; everything else still counts and is handled next.
     fn become_idle(&mut self) {
         self.state = State::Idle;
 
-        let waiting: Vec<Event> = self.events.try_iter().collect();
+        let stale =
+            |event: &Event| matches!(event, Event::Command(Command::Poke | Command::Drive(_)));
+        let waiting: Vec<Event> = self
+            .events
+            .try_iter()
+            .filter(|event| !stale(event))
+            .collect();
 
+        self.pending.extend(waiting);
         self.tell(Action::Idle(Idle::None), &[]);
-
-        for event in waiting
-            .iter()
-            .filter(|event| !matches!(event, Event::Command(Command::Poke)))
-        {
-            self.on_event(event);
-        }
     }
 
     /// Handles what came over the link.
@@ -231,9 +377,29 @@ impl Robot {
                 self.scenario(*scenario, *detail);
                 self.become_idle();
             }
-            (State::Listening, Event::Command(Command::Listen | Command::ShutUp)) => {
+            (State::Listening, Event::Command(Command::Listen)) => self.call_off(),
+            (State::Listening, Event::Command(Command::ShutUp)) => {
+                self.toggle_mute();
                 self.call_off();
             }
+            (State::Idle | State::Driving, Event::Command(Command::ShutUp)) => self.toggle_mute(),
+            (State::Driving, Event::Command(Command::RcSound)) => self.rc_sound(),
+            (State::Idle | State::Listening, Event::Command(Command::EnterRc(network))) => {
+                self.start_driving(network);
+            }
+            (State::Driving, Event::Command(Command::Drive(drive))) => self.drive(*drive),
+            (State::Driving, Event::Command(Command::ExitRc)) => self.stop_driving(),
+            (state, Event::Disconnected(Channel::Controller)) => {
+                if state == State::Driving {
+                    self.stop_driving();
+                }
+
+                // As the C++ firmware: without its controller the robot may speak again.
+                if self.muted {
+                    self.toggle_mute();
+                }
+            }
+            (_, Event::Connected(Channel::Controller)) => self.tell_mute(),
             // Never the bytes of the phone: they can carry the text of notifications.
             (_, Event::PhoneData(bytes)) => {
                 log::info!("link: {} bytes from the phone", bytes.len());
@@ -242,10 +408,130 @@ impl Robot {
         }
     }
 
+    /// Handles the power button.
+    fn on_button(&mut self, action: ButtonAction) {
+        match (self.state, action) {
+            (State::Listening, ButtonAction::Pressed) => {
+                self.release_used = true;
+                self.call_off();
+            }
+            (_, ButtonAction::Pressed) => self.release_used = false,
+            (State::Idle, ButtonAction::ShortPress) if !self.release_used => self.listen(),
+            _ => {}
+        }
+    }
+
+    /// Tells the controller whether the robot is muted.
+    fn tell_mute(&self) {
+        self.tell(Action::Idle(Idle::ShutUp), &[u8::from(self.muted)]);
+    }
+
+    /// Mutes the robot, or lets it speak again, and tells the controller. Speaking again
+    /// starts with a sound, unless the robot is busy.
+    fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        self.audio
+            .set_gain(if self.muted { 0.0 } else { self.gain });
+        self.tell_mute();
+
+        log::info!("muted: {}", self.muted);
+
+        if !self.muted && self.state != State::Listening {
+            let sound = RC_SOUNDS[random() as usize % UNMUTE_SOUNDS];
+
+            self.audio.play([Sound::Clip(sound.into())]);
+        }
+    }
+
+    /// Plays a sound because the controller asked for one, unless one plays already.
+    fn rc_sound(&self) {
+        if !self.audio.is_playing() {
+            let sound = RC_SOUNDS[random() as usize % RC_SOUNDS.len()];
+
+            self.audio.play([Sound::Clip(sound.into())]);
+        }
+    }
+
+    /// Starts remote control: joins the network of the controller, starts the camera feed
+    /// and tells the controller whether there is one.
+    fn start_driving(&mut self, network: &Network) {
+        // Listening that runs is left to its time-out; its answer is dropped.
+        self.audio.stop();
+        self.state = State::Idle;
+
+        log::info!("joining \"{}\"", String::from_utf8_lossy(network.ssid()));
+
+        // SAFETY: the Wi-Fi part of the radio has one user at a time: the station of the
+        // last remote control was dropped when that ended, and nothing else takes it.
+        let modem = unsafe { WifiModem::steal() };
+
+        let station =
+            Station::new(modem, self.system_events.clone()).map_err(|error| error.to_string());
+        let station = station.and_then(|mut station| match station.join(network) {
+            Ok(address) => {
+                log::info!("joined as {address}");
+                Ok(station)
+            }
+            Err(error) => Err(error.to_string()),
+        });
+
+        let station = match station {
+            Ok(station) => station,
+            Err(error) => {
+                log::error!("no remote control: {error}");
+                self.become_idle();
+                return;
+            }
+        };
+
+        let feed = self.camera.as_ref().and_then(|camera| {
+            Feed::start(Arc::clone(camera))
+                .inspect_err(|error| log::error!("cannot start the camera feed: {error}"))
+                .ok()
+        });
+
+        self.tell(Action::Rc(Rc::FeedStatus), &[u8::from(feed.is_some())]);
+        self.remote = Some(Remote {
+            _feed: feed,
+            station,
+        });
+        self.state = State::Driving;
+
+        log::info!(
+            "remote control; {} bytes of internal RAM free",
+            free_internal()
+        );
+    }
+
+    /// Turns a joystick position into motor speeds.
+    fn drive(&mut self, drive: Drive) {
+        let (left, right) = drive.motor_speeds();
+        let speeds = (scale(left), scale(right));
+
+        if speeds != self.speeds {
+            log::info!("{drive:?}: motors {speeds:?}");
+            self.speeds = speeds;
+        }
+
+        self.base.set_speeds(speeds.0, speeds.1);
+    }
+
+    /// Ends remote control: stops the motors, the camera feed and Wi-Fi.
+    fn stop_driving(&mut self) {
+        self.base.stop();
+        self.speeds = (0, 0);
+        self.remote = None;
+
+        log::info!(
+            "remote control ended; {} bytes of internal RAM free",
+            free_internal()
+        );
+        self.become_idle();
+    }
+
     /// Answers a poke: tells the controller how annoyed the robot is and says so.
     fn poke(&mut self) {
-        let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let level = self.pokes.poke(now);
+        let level = self.pokes.poke(self.now_ms());
 
         if let Some((number, text)) = self.wording(level.phrase()) {
             log::info!("poke: {level:?}, wording {number}");
