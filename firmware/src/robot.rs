@@ -28,6 +28,7 @@ use crate::base::{Base, BusDevice};
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
+use crate::objects;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
@@ -37,8 +38,9 @@ use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::poke::Pokes;
-use butterbot_phrases::{Phrase, Picker, RANDOM_MAX};
+use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
+use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
 use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
@@ -47,8 +49,8 @@ use esp_idf_svc::hal::modem::WifiModem;
 use esp_idf_svc::sys;
 use std::collections::VecDeque;
 use std::io;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -752,6 +754,61 @@ impl Robot {
         None
     }
 
+    /// Looks through the camera and returns the objects it names: none, one, or two. The
+    /// model is loaded for the look only, because it takes a megabyte.
+    fn look_for_objects(&self) -> Vec<Class> {
+        let Some(camera) = &self.camera else {
+            log::error!("no camera to look with");
+            return Vec::new();
+        };
+
+        let mut detector = match objects::Detector::load() {
+            Ok(detector) => detector,
+            Err(error) => {
+                log::error!("cannot look for objects: {error}");
+                return Vec::new();
+            }
+        };
+
+        let mut camera = camera.lock().unwrap_or_else(PoisonError::into_inner);
+
+        // The first picture can be an old one that waited in the camera.
+        drop(camera.capture());
+
+        camera
+            .capture()
+            .map_or_else(Vec::new, |picture| detector.detect(&picture))
+    }
+
+    /// Says what is in front of the camera, and tells the controller.
+    fn whats_this(&mut self) {
+        let seen = self.look_for_objects();
+        let phrase = match seen.len() {
+            0 => Phrase::WhatsThisNone,
+            1 => Phrase::WhatsThisOne,
+            _ => Phrase::WhatsThisTwo,
+        };
+
+        log::info!("what is this: {seen:?}");
+
+        let Some((number, text)) = self.wording(phrase) else {
+            return;
+        };
+
+        // A wording for one object can name it twice.
+        let first = seen.first().map_or("", |class| class.name());
+        let second = seen.get(1).map_or(first, |class| class.name());
+        let text = fill(text, &[&first, &second]);
+
+        let class = |at: usize| seen.get(at).map_or(0, |&class| class as u8);
+        let [low, high] = (phrase as u16).to_le_bytes();
+        let count = u8::try_from(seen.len()).unwrap_or(u8::MAX);
+        let message = [low, high, number, count, class(0), class(1)];
+
+        self.tell(Action::Scenario(Scenario::WhatsThis), &message);
+        self.play([Sound::Speech(text)]);
+    }
+
     /// Says what time it is, or that the clock is not set, and tells the controller.
     fn current_time(&mut self) {
         let read = self.clock.read_datetime();
@@ -774,10 +831,7 @@ impl Robot {
         };
 
         if let Some((_, text)) = self.wording(phrase) {
-            let text = time.map_or_else(
-                || text.to_owned(),
-                |time| text.replace("%s", &time.spoken()),
-            );
+            let text = time.map_or_else(|| text.to_owned(), |time| fill(text, &[&time.spoken()]));
 
             self.tell(
                 Action::Scenario(Scenario::CurrentTime),
@@ -863,6 +917,7 @@ impl Robot {
         let phrase = match scenario {
             Scenario::EightBall => return self.eight_ball(),
             Scenario::CurrentTime => return self.current_time(),
+            Scenario::WhatsThis => return self.whats_this(),
             Scenario::DiceRoll => return self.dice(dice::Kind::from_detail(detail)),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,

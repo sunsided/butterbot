@@ -169,3 +169,34 @@ fn spread(candidates: &mut [(usize, f32)]) {
         }
     }
 }
+
+/// Fills the gaps of a wording, `%s` and `%d`, with `values` in their order, as `printf`
+/// does in the C++ firmware. A gap without a value stays empty; values without a gap are
+/// left out.
+#[must_use]
+pub fn fill(wording: &str, values: &[&dyn core::fmt::Display]) -> String {
+    let mut filled = String::with_capacity(wording.len());
+    let mut values = values.iter();
+    let mut rest = wording;
+
+    while let Some(at) = rest.find('%') {
+        let (before, gap) = rest.split_at(at);
+
+        filled.push_str(before);
+
+        if gap.starts_with("%s") || gap.starts_with("%d") {
+            if let Some(value) = values.next() {
+                filled.push_str(&value.to_string());
+            }
+
+            rest = &gap[2..];
+        } else {
+            filled.push('%');
+            rest = &gap[1..];
+        }
+    }
+
+    filled.push_str(rest);
+
+    filled
+}
