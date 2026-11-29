@@ -164,6 +164,19 @@ fn network_fields_end_at_the_first_zero() {
 }
 
 #[test]
+fn network_password_stays_out_of_debug_output() {
+    let network = Network {
+        ssid: *b"ButterBot-12\0\0\0\0",
+        password: *b"0123456789abcdef",
+    };
+
+    assert_eq!(
+        format!("{network:?}"),
+        "Network { ssid: \"ButterBot-12\", .. }"
+    );
+}
+
+#[test]
 fn message_bytes() {
     let message = Message {
         action: Action::Idle(Idle::BatteryLevel),

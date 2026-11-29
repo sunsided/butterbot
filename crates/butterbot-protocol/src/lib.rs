@@ -429,12 +429,21 @@ impl Settings {
 }
 
 /// The Wi-Fi network of the controller, over which the camera feed is sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Network {
     /// The name of the network, padded with zeros.
     pub ssid: [u8; Self::FIELD_LEN],
     /// The password of the network, padded with zeros.
     pub password: [u8; Self::FIELD_LEN],
+}
+
+impl core::fmt::Debug for Network {
+    /// Shows the name of the network, but not its password: this ends up in logs.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Network")
+            .field("ssid", &String::from_utf8_lossy(self.ssid()))
+            .finish_non_exhaustive()
+    }
 }
 
 impl Network {

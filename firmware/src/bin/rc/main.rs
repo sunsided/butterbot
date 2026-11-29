@@ -13,7 +13,7 @@
 //! ```
 //!
 //! The motors only run while driving, and stop on every way out of it. Their speed is
-//! limited to [`SPEED_LIMIT`], because this build is for checks on a desk.
+//! scaled down to [`SPEED_LIMIT`], because this build is for checks on a desk.
 
 use butterbot_base_board::{BaseBoard, Event as BaseEvent, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
 use butterbot_firmware::diagnostics::free_internal_ram;
@@ -36,7 +36,7 @@ use std::time::Duration;
 /// Speed of the main I²C bus.
 const I2C_KILOHERTZ: u32 = 400;
 
-/// Highest motor speed this build commands, of 100. The C++ firmware has no such limit.
+/// Motor speed this build commands at full speed, of 100. The C++ firmware drives at 100.
 const SPEED_LIMIT: i8 = 60;
 
 /// Interval of the repeated motor command. The base board stops the motors by itself when
@@ -108,7 +108,7 @@ impl Remote {
     /// Takes a new joystick position.
     fn drive(&mut self, drive: Drive) {
         let (left, right) = drive.motor_speeds();
-        let speeds = (limit(left), limit(right));
+        let speeds = (scale(left), scale(right));
 
         if speeds != self.speeds {
             log::info!("{drive:?}: motors {speeds:?}");
@@ -156,9 +156,12 @@ impl Remote {
     }
 }
 
-/// Limits a motor speed to [`SPEED_LIMIT`].
-fn limit(speed: i8) -> i8 {
-    speed.clamp(-SPEED_LIMIT, SPEED_LIMIT)
+/// Scales a motor speed of the C++ firmware down so that its full speed becomes
+/// [`SPEED_LIMIT`]. Both motors keep their ratio, and with it the curve the robot drives.
+fn scale(speed: i8) -> i8 {
+    let scaled = i16::from(speed) * i16::from(SPEED_LIMIT) / 100;
+
+    i8::try_from(scaled).unwrap_or(0)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {

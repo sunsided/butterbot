@@ -312,8 +312,13 @@ impl Link {
                 self.state().client_config = Some(attr_handle);
                 self.add_commands(service_handle)
             }
-            GattsEvent::PeerConnected { conn_id, addr, .. } => {
-                log::info!("{addr} connected");
+            GattsEvent::PeerConnected {
+                conn_id,
+                addr,
+                ref conn_params,
+                ..
+            } => {
+                log::info!("{addr} connected: {conn_params:?}");
                 let mut state = self.state();
                 state.peer = Some((conn_id, addr));
                 state.mtu = DEFAULT_MTU;
