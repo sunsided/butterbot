@@ -16,6 +16,7 @@ it does not replace the stock firmware yet.
 |---|---|
 | [`crates/`](crates) | Register maps and drivers for the board's I²C chips (`no_std`), plus the hardware-free parts of the firmware: audio decoding and effects, voice command table and matching. Tested on the host. |
 | [`firmware/`](firmware) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
+| [`docs/hardware/`](docs/hardware) | The schematics of the robot and its modules, by CircuitMess, mirrored unchanged. Not covered by the licences of this repository. |
 | [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
 | [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
 
@@ -101,6 +102,9 @@ publishes under the MIT licence. Protocol definitions, the phrase table of the v
 the audio effects and the behaviour of the robot are taken from it. Its copyright notice and
 licence are in [`LICENSE-CircuitMess.md`](LICENSE-CircuitMess.md) and apply to those parts; the
 Rust code itself is offered under the same three licences as the chip crates.
+
+The schematics and board layouts in [`docs/hardware/`](docs/hardware) are the work of CircuitMess and stay
+theirs; none of the licences above applies to them. See the note in that directory.
 
 The sound clips are decoded with [Symphonia](https://github.com/pdeljanov/Symphonia)
 (MPL-2.0), used as an unmodified dependency.
