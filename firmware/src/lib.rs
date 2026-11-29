@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod diagnostics;
+pub mod link;
 pub mod speaker;
 pub mod speech;
 pub mod voice;
