@@ -26,6 +26,7 @@
 use crate::audio::{Audio, Sound};
 use crate::base::Base;
 use crate::feed::{Feed, SharedCamera};
+use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
@@ -194,6 +195,8 @@ pub struct Parts {
     pub events: Receiver<Event>,
     /// The speaker.
     pub audio: Audio,
+    /// The status light.
+    pub light: Light,
     /// The gain of the speaker while the robot is not muted.
     pub gain: f32,
     /// The microphones.
@@ -216,6 +219,8 @@ pub struct Robot {
     events: Receiver<Event>,
     /// The speaker.
     audio: Audio,
+    /// The status light.
+    light: Light,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -261,6 +266,7 @@ impl Robot {
             link: parts.link,
             events: parts.events,
             audio: parts.audio,
+            light: parts.light,
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -358,6 +364,7 @@ impl Robot {
     /// routine ran are stale and dropped; everything else still counts and is handled next.
     fn become_idle(&mut self) {
         self.state = State::Idle;
+        self.light.set_listening(false);
 
         let stale =
             |event: &Event| matches!(event, Event::Command(Command::Poke | Command::Drive(_)));
@@ -461,6 +468,7 @@ impl Robot {
         // Listening that runs is left to its time-out; its answer is dropped.
         self.audio.stop();
         self.state = State::Idle;
+        self.light.set_listening(false);
 
         log::info!("joining \"{}\"", String::from_utf8_lossy(network.ssid()));
 
@@ -571,6 +579,7 @@ impl Robot {
 
         if self.voice.requests.send(()).is_ok() {
             log::info!("listening");
+            self.light.set_listening(true);
             self.voice.busy = true;
             self.state = State::Listening;
         } else {
@@ -582,6 +591,7 @@ impl Robot {
     /// Calls listening off, because the controller said so.
     fn call_off(&mut self) {
         log::info!("listening called off");
+        self.light.set_listening(false);
         self.audio.stop();
         self.tell(Action::Listen, &Phase::Aborted.message());
         self.say(Phrase::ListenAbort);
@@ -594,6 +604,8 @@ impl Robot {
             // Listening was called off meanwhile.
             return;
         }
+
+        self.light.set_listening(false);
 
         match heard {
             Heard::Command { index, .. } => {

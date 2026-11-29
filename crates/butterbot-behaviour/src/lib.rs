@@ -10,5 +10,6 @@
 #![forbid(unsafe_code)]
 
 pub mod button;
+pub mod light;
 pub mod listen;
 pub mod poke;

@@ -8,6 +8,7 @@ use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base};
 use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
+use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
@@ -25,7 +26,7 @@ use esp_idf_svc::io::vfs::MountedSpiffs;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use std::error::Error;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 use tca9555_ng::Tca9555;
@@ -79,7 +80,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         &config,
     )?);
     let mut expander = Tca9555::new(MutexDevice::new(bus));
-    expander.make_outputs(EXPANDER_AMP_ENABLE, 0)?;
+    expander.make_outputs(EXPANDER_AMP_ENABLE | EXPANDER_LED, 0)?;
+    let expander: SharedExpander = Arc::new(Mutex::new(expander));
+    let amplifier = Arc::clone(&expander);
 
     // The reset stops the motors, whatever ran before. Nothing here starts them.
     let (base, base_events) = Base::start(bus)?;
@@ -91,6 +94,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let speaker = Speaker::new(peripherals.i2s1, pins.gpio45, pins.gpio5, pins.gpio3)?;
     let audio = Audio::start(speaker, move |on| {
+        let mut expander = amplifier.lock().unwrap_or_else(PoisonError::into_inner);
         let result = if on {
             expander.set_high(EXPANDER_AMP_ENABLE)
         } else {
@@ -102,6 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     })?;
     audio.set_gain(GAIN);
+    let light = Light::start(expander, audio.clone())?;
     report("audio");
 
     let microphones = Microphones::new(peripherals.i2s0, pins.gpio46, pins.gpio1)?;
@@ -141,6 +146,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         link,
         events,
         audio,
+        light,
         gain: GAIN,
         microphones,
         base,

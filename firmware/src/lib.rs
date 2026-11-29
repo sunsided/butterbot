@@ -6,6 +6,7 @@ pub mod camera;
 pub mod diagnostics;
 pub mod faces;
 pub mod feed;
+pub mod light;
 pub mod link;
 pub mod objects;
 pub mod robot;
