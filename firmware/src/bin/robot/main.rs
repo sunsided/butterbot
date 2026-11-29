@@ -254,7 +254,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         accelerometer,
         bottom_sensor: bottom_sensor.clone(),
     })?;
-    let battery = battery::watch(battery::Hardware {
+    let (battery, gas) = battery::watch(battery::Hardware {
         adc: peripherals.adc1,
         pin: pins.gpio6,
         expander,
@@ -270,6 +270,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         modules,
         alarm,
         intrusions,
+        gas,
         battery,
         motions,
         bottom_sensor,

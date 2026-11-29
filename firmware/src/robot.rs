@@ -47,6 +47,7 @@ use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
+use butterbot_behaviour::gas;
 use butterbot_behaviour::idle;
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
@@ -338,6 +339,8 @@ pub struct Parts {
     pub alarm: Alarm,
     /// What the armed alarm module sees: motion, or its end.
     pub intrusions: Receiver<bool>,
+    /// The sensor of the gas module.
+    pub gas: battery::GasSensor,
     /// What changes about the battery.
     pub battery: Receiver<battery::Event>,
     /// What happens to the robot off the ground.
@@ -396,6 +399,10 @@ pub struct Robot {
     intrusions: Receiver<bool>,
     /// Whether the robot last called out an intruder.
     intruder: bool,
+    /// The sensor of the gas module.
+    gas: battery::GasSensor,
+    /// When a gas module plugged in for the first time counts as set up.
+    gas_ready_at: Option<Instant>,
     /// What changes about the battery.
     battery: Receiver<battery::Event>,
     /// What the robot knows about the battery.
@@ -465,6 +472,8 @@ impl Robot {
             alarm: parts.alarm,
             intrusions: parts.intrusions,
             intruder: false,
+            gas: parts.gas,
+            gas_ready_at: None,
             battery: parts.battery,
             power: Power {
                 level: None,
@@ -538,6 +547,11 @@ impl Robot {
 
             while let Ok(event) = self.battery.try_recv() {
                 self.on_battery(event);
+            }
+
+            if self.state == State::Idle && self.gas_ready_at.is_some_and(|at| Instant::now() >= at)
+            {
+                self.gas_set_up();
             }
 
             // Motion that came and went while the robot was busy is no news.
@@ -1328,6 +1342,39 @@ impl Robot {
         }
     }
 
+    /// Notes that the new gas module is set up, says so and tells the controller.
+    fn gas_set_up(&mut self) {
+        self.gas_ready_at = None;
+        self.settings
+            .update(|settings| settings.gas_configured = true);
+
+        if let Some((number, text)) = self.wording(Phrase::GasCalibrationFinished) {
+            self.tell(Action::Idle(Idle::GasConfigureEnd), &[number]);
+            self.play([Sound::Speech(text.into())]);
+        }
+
+        self.become_idle();
+    }
+
+    /// Says how the air is by the gas module, and tells the controller. Without the
+    /// module, or if it cannot be read, the robot says that it is missing.
+    fn air_quality(&mut self) {
+        let reading = (self.plugged == Some(module::Kind::Gas))
+            .then(|| self.gas.read())
+            .flatten();
+        let ok = reading.map(gas::is_ok);
+
+        log::info!("gas module: {reading:?} mV, good air: {ok:?}");
+
+        if let Some((number, text)) = self.wording(gas::phrase(ok)) {
+            self.tell(
+                Action::Scenario(Scenario::GasModule),
+                &gas::message(number, ok),
+            );
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
     /// Arms or disarms the alarm module, says so and tells the controller. Without the
     /// module the robot says that it is missing.
     fn arm_alarm(&mut self, scenario: Scenario, arm: bool) {
@@ -1359,9 +1406,12 @@ impl Robot {
 
     /// Says that a module was plugged in or taken off, and tells the controller.
     fn module_changed(&mut self, event: modules::Event) {
-        // shortcut: the gas module is not told apart as "first time" or "known", because
-        // that is a stored setting; add it with the settings.
-        let phrase = module::phrase(event.kind, event.inserted);
+        let new_gas = event.kind == Some(module::Kind::Gas) && !self.settings.get().gas_configured;
+        let phrase = if new_gas && event.inserted {
+            Phrase::GasModuleFirstInsert
+        } else {
+            module::phrase(event.kind, event.inserted)
+        };
 
         log::info!("module: {event:?}");
         self.plugged = event.kind.filter(|_| event.inserted);
@@ -1372,10 +1422,24 @@ impl Robot {
         self.intruder = false;
 
         if let Some((number, text)) = self.wording(phrase) {
-            let message = module::message(number, event.kind, event.inserted);
+            if new_gas && event.inserted {
+                self.tell(Action::Idle(Idle::GasConfigureStart), &[number]);
+            } else {
+                let message = module::message(number, event.kind, event.inserted);
 
-            self.tell(Action::Idle(Idle::ModuleChange), &message);
+                self.tell(Action::Idle(Idle::ModuleChange), &message);
+            }
+
             self.play([Sound::Speech(text.into())]);
+        }
+
+        if new_gas && event.inserted {
+            self.gas_ready_at = Some(Instant::now() + Duration::from_millis(gas::SETUP_MS));
+        } else if new_gas {
+            // The C++ firmware counts a module that was taken off early as set up. Here
+            // the time starts over with the next try: the connector needs some
+            // wiggling, and a contact of a second would use the first time up.
+            self.gas_ready_at = None;
         }
 
         self.become_idle();
@@ -1587,6 +1651,7 @@ impl Robot {
                 return self.set_activity(settings::activity_of_detail(detail));
             }
             Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
+            Scenario::GasModule => return self.air_quality(),
             Scenario::IntruderDetectionOn => return self.arm_alarm(scenario, true),
             Scenario::IntruderDetectionOff => return self.arm_alarm(scenario, false),
             Scenario::TempHumModule => return self.climate(),

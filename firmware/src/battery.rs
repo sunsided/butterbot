@@ -1,20 +1,23 @@
 //! The battery at work: a thread reads its voltage ten times a second and asks the base
 //! board once a second whether the charger is connected, and reports what changes.
+//!
+//! The thread owns the ADC, so it also reads the sensor of the gas module when asked.
 
 use crate::base::Base;
 use crate::light::SharedExpander;
 use crate::threads::with_external_stacks;
 use butterbot_base_board::ChargingState;
 use butterbot_behaviour::battery::{Charge, Gauge, Level};
-use esp_idf_svc::hal::adc::ADC1;
-use esp_idf_svc::hal::adc::attenuation::DB_2_5;
+use esp_idf_svc::hal::adc::attenuation::{DB_2_5, DB_12};
 use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
 use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
-use esp_idf_svc::hal::gpio::Gpio6;
+use esp_idf_svc::hal::adc::{ADC1, ADCU1};
+use esp_idf_svc::hal::gpio::{Gpio2, Gpio6};
+use esp_idf_svc::sys;
 use esp_idf_svc::sys::EspError;
 use std::io;
 use std::sync::PoisonError;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread;
 use std::time::Duration;
 
@@ -35,6 +38,13 @@ const REFERENCE_READS: u16 = 10;
 
 /// Pause between two readings of the reference.
 const REFERENCE_EVERY: Duration = Duration::from_millis(10);
+
+/// GPIO of the analog input of the module connector (`CTRL_6`). The module detection
+/// reads the same pin as a digital input.
+const GAS_PIN: i32 = 2;
+
+/// How long a reading of the gas module may take.
+const GAS_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Stack of the thread, in bytes.
 const STACK_BYTES: usize = 6 * 1024;
@@ -60,30 +70,50 @@ pub struct Hardware {
     pub base: Base,
 }
 
+/// Reads the sensor of the gas module through the thread that owns the ADC.
+#[derive(Clone)]
+pub struct GasSensor(Sender<SyncSender<Option<u16>>>);
+
+impl GasSensor {
+    /// The voltage of the sensor in mV. `None` if it cannot be read.
+    #[must_use]
+    pub fn read(&self) -> Option<u16> {
+        let (reply, reading) = sync_channel(1);
+
+        self.0.send(reply).ok()?;
+        reading.recv_timeout(GAS_TIMEOUT).ok().flatten()
+    }
+}
+
 /// Starts the thread. It reports level and charger once at the start.
 ///
 /// # Errors
 ///
 /// Fails if the thread cannot be created.
-pub fn watch(hardware: Hardware) -> io::Result<Receiver<Event>> {
+pub fn watch(hardware: Hardware) -> io::Result<(Receiver<Event>, GasSensor)> {
     let (events, receiver) = channel();
+    let (gas, gas_requests) = channel();
     let builder = thread::Builder::new()
         .name("battery".into())
         .stack_size(STACK_BYTES);
 
     with_external_stacks(|| {
         builder.spawn(move || {
-            if let Err(error) = run(hardware, &events) {
+            if let Err(error) = run(hardware, &events, &gas_requests) {
                 log::error!("the battery is not watched: {error}");
             }
         })
     })?;
 
-    Ok(receiver)
+    Ok((receiver, GasSensor(gas)))
 }
 
 /// Watches the battery until nobody listens any more.
-fn run(hardware: Hardware, events: &Sender<Event>) -> Result<(), EspError> {
+fn run(
+    hardware: Hardware,
+    events: &Sender<Event>,
+    gas_requests: &Receiver<SyncSender<Option<u16>>>,
+) -> Result<(), EspError> {
     let adc = AdcDriver::new(hardware.adc)?;
     let config = AdcChannelConfig {
         attenuation: DB_2_5,
@@ -113,6 +143,13 @@ fn run(hardware: Hardware, events: &Sender<Event>) -> Result<(), EspError> {
     while listening {
         thread::sleep(EVERY);
         ticks += 1;
+
+        for reply in gas_requests.try_iter() {
+            let reading = read_gas(&adc)
+                .inspect_err(|error| log::warn!("gas module not read: {error}"))
+                .ok();
+            let _ = reply.send(reading);
+        }
 
         let now = if ticks % CHARGER_EVERY == 0 {
             charge_of(&hardware.base, charge)
@@ -145,6 +182,33 @@ fn run(hardware: Hardware, events: &Sender<Event>) -> Result<(), EspError> {
     }
 
     Ok(())
+}
+
+/// Reads the sensor of the gas module in mV, and hands the pin back to the module
+/// detection afterwards.
+fn read_gas(adc: &AdcDriver<'_, ADCU1>) -> Result<u16, EspError> {
+    let config = AdcChannelConfig {
+        attenuation: DB_12,
+        calibration: Calibration::Curve,
+        ..AdcChannelConfig::default()
+    };
+    // SAFETY: the module detection owns the pin and only reads its level, which says
+    // nothing while the gas module drives the pin with a voltage. The second handle
+    // lives for this reading only.
+    let pin = unsafe { Gpio2::steal() };
+    let reading = AdcChannelDriver::new(adc, pin, &config).and_then(|mut input| input.read());
+    let digital = sys::gpio_config_t {
+        pin_bit_mask: 1 << GAS_PIN,
+        mode: sys::gpio_mode_t_GPIO_MODE_INPUT,
+        pull_up_en: sys::gpio_pullup_t_GPIO_PULLUP_ENABLE,
+        ..Default::default()
+    };
+
+    // SAFETY: the configuration is valid and lives for the call. It is what the module
+    // detection set the pin up with.
+    sys::esp!(unsafe { sys::gpio_config(&raw const digital) })?;
+
+    reading
 }
 
 /// Whether the charger is connected. If the base board does not answer, the state stays
