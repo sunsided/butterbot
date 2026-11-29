@@ -14,4 +14,5 @@ pub mod clock;
 pub mod dice;
 pub mod light;
 pub mod listen;
+pub mod module;
 pub mod poke;

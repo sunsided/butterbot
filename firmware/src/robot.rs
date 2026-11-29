@@ -29,6 +29,7 @@ use crate::faces;
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
+use crate::modules;
 use crate::objects;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
@@ -38,6 +39,7 @@ use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
 use butterbot_behaviour::listen::{Phase, intro};
+use butterbot_behaviour::module;
 use butterbot_behaviour::poke::Pokes;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc, Scenario};
@@ -300,6 +302,8 @@ pub struct Parts {
     pub light: Light,
     /// The clock.
     pub clock: Bm8563<BusDevice>,
+    /// Modules that are plugged in or taken off.
+    pub modules: Receiver<modules::Event>,
     /// The gain of the speaker while the robot is not muted.
     pub gain: f32,
     /// The microphones.
@@ -326,6 +330,8 @@ pub struct Robot {
     light: Light,
     /// The clock.
     clock: Bm8563<BusDevice>,
+    /// Modules that are plugged in or taken off.
+    modules: Receiver<modules::Event>,
     /// The gain of the speaker while the robot is not muted.
     gain: f32,
     /// Whether the controller told the robot to be quiet.
@@ -373,6 +379,7 @@ impl Robot {
             audio: parts.audio,
             light: parts.light,
             clock: parts.clock,
+            modules: parts.modules,
             gain: parts.gain,
             muted: false,
             base: parts.base,
@@ -420,6 +427,12 @@ impl Robot {
 
             if let Some(action) = self.button.update(self.button_pin.is_high(), self.now_ms()) {
                 self.on_button(action);
+            }
+
+            if self.state == State::Idle
+                && let Ok(event) = self.modules.try_recv()
+            {
+                self.module_changed(event);
             }
 
             let network_lost = self
@@ -842,6 +855,24 @@ impl Robot {
 
         self.tell(Action::Scenario(Scenario::WhatsThis), &message);
         self.play([Sound::Speech(text)]);
+    }
+
+    /// Says that a module was plugged in or taken off, and tells the controller.
+    fn module_changed(&mut self, event: modules::Event) {
+        // shortcut: the gas module is not told apart as "first time" or "known", because
+        // that is a stored setting; add it with the settings.
+        let phrase = module::phrase(event.kind, event.inserted);
+
+        log::info!("module: {event:?}");
+
+        if let Some((number, text)) = self.wording(phrase) {
+            let message = module::message(number, event.kind, event.inserted);
+
+            self.tell(Action::Idle(Idle::ModuleChange), &message);
+            self.play([Sound::Speech(text.into())]);
+        }
+
+        self.become_idle();
     }
 
     /// Tells the controller about the search for a face and says the phrase for it.
