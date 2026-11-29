@@ -29,6 +29,7 @@ use crate::base::{Base, BusDevice};
 use crate::battery;
 use crate::faces;
 use crate::feed::{Feed, SharedCamera};
+use crate::infrared;
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
 use crate::module_lights::ModuleLights;
@@ -36,6 +37,7 @@ use crate::modules::{self, SharedModuleBus};
 use crate::motion::BottomSensor;
 use crate::objects;
 use crate::power;
+use crate::remotes::Remotes;
 use crate::settings::Store;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
@@ -49,6 +51,7 @@ use butterbot_behaviour::clock;
 use butterbot_behaviour::dice;
 use butterbot_behaviour::gas;
 use butterbot_behaviour::idle;
+use butterbot_behaviour::infrared::{Command as RemoteCommand, process, too_similar};
 use butterbot_behaviour::lights::Lights;
 use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
@@ -208,6 +211,12 @@ enum Request {
 /// Words to listen for: what to say, and how the recognizer knows it.
 type Words = Vec<(&'static str, FuzzyPhrase<'static>)>;
 
+/// How sure the recognizer has to be of the name of a remote command.
+const REMOTE_NAME_THRESHOLD: f32 = 0.35;
+
+/// How long the robot waits for the signal of a remote control.
+const REMOTE_SCAN: Duration = Duration::from_secs(6);
+
 /// The voice commands as words to listen for.
 fn commands() -> Words {
     ACTIVATIONS
@@ -218,8 +227,16 @@ fn commands() -> Words {
 
 /// Listens for one of `words`, then puts the voice commands back.
 fn hear_word(listener: &mut Listener<'_>, words: Words) -> Heard {
+    let started = Instant::now();
     let heard = match listener.set_commands(words) {
-        Ok(_) => listener.listen(),
+        Ok(unusable) => {
+            if unusable > 0 {
+                log::warn!("the recognizer cannot use {unusable} of the words");
+            }
+
+            log::info!("words loaded in {:?}", started.elapsed());
+            listener.listen()
+        }
         Err(error) => {
             log::error!("cannot listen for other words: {error}");
             Heard::Nothing(String::new())
@@ -339,6 +356,8 @@ pub struct Parts {
     pub alarm: Alarm,
     /// What the armed alarm module sees: motion, or its end.
     pub intrusions: Receiver<bool>,
+    /// The learned remote-control commands.
+    pub remotes: Remotes,
     /// The sensor of the gas module.
     pub gas: battery::GasSensor,
     /// What changes about the battery.
@@ -399,6 +418,8 @@ pub struct Robot {
     intrusions: Receiver<bool>,
     /// Whether the robot last called out an intruder.
     intruder: bool,
+    /// The learned remote-control commands.
+    remotes: Remotes,
     /// The sensor of the gas module.
     gas: battery::GasSensor,
     /// When a gas module plugged in for the first time counts as set up.
@@ -472,6 +493,7 @@ impl Robot {
             alarm: parts.alarm,
             intrusions: parts.intrusions,
             intruder: false,
+            remotes: parts.remotes,
             gas: parts.gas,
             gas_ready_at: None,
             battery: parts.battery,
@@ -852,7 +874,14 @@ impl Robot {
             log::warn!("the intro did not end in time");
         }
 
-        if self.voice.requests.send(Request::Command).is_ok() {
+        // The names of the learned remote commands count as voice commands.
+        let request = if self.remotes.names().next().is_some() {
+            Request::Words(self.commands_and_remotes())
+        } else {
+            Request::Command
+        };
+
+        if self.voice.requests.send(request).is_ok() {
             log::info!("listening");
             self.light.set_listening(true);
             self.voice.busy = true;
@@ -883,6 +912,9 @@ impl Robot {
         self.light.set_listening(false);
 
         match heard {
+            Heard::Command { index, .. } if *index >= ACTIVATIONS.len() => {
+                self.replay_remote(*index - ACTIVATIONS.len());
+            }
             Heard::Command { index, .. } => {
                 let Some(command) = ACTIVATIONS.get(*index) else {
                     log::error!("voice command {index} is not in the list");
@@ -1342,6 +1374,212 @@ impl Robot {
         }
     }
 
+    /// The voice commands, and after them the names of the learned remote commands.
+    fn commands_and_remotes(&self) -> Words {
+        let remotes = self.remotes.names().map(|name| {
+            let phrase = FuzzyPhrase {
+                phonemes: name,
+                core: None,
+                threshold: REMOTE_NAME_THRESHOLD,
+            };
+
+            (name, phrase)
+        });
+
+        commands().into_iter().chain(remotes).collect()
+    }
+
+    /// Tells the controller where learning a remote command stands.
+    fn tell_learning(&self, state: u8) {
+        self.tell(Action::Scenario(Scenario::IrTrain), &[state, 0, 0]);
+    }
+
+    /// Waits for the signal of a remote control whose button is held. `None` if none
+    /// came in time that the robot can replay.
+    fn scan_remote() -> Option<butterbot_behaviour::infrared::Signal> {
+        let started = Instant::now();
+
+        loop {
+            let remaining = REMOTE_SCAN.checked_sub(started.elapsed())?;
+            let frames = infrared::capture(remaining)
+                .inspect_err(|error| log::error!("infrared: cannot capture: {error}"))
+                .ok()
+                .filter(|frames| !frames.is_empty())?;
+            let symbols: Vec<usize> = frames.iter().map(|frame| frame.symbols.len()).collect();
+            let signal = process(&frames);
+
+            log::info!(
+                "infrared: frames of {symbols:?} cycles; {:?}",
+                signal.as_ref().map(|signal| {
+                    (
+                        signal.frame.len(),
+                        signal.send_count,
+                        signal.period_us,
+                        signal.carrier_hz,
+                        signal.carrier_duty_percent,
+                    )
+                })
+            );
+
+            if signal.is_some() {
+                return signal;
+            }
+        }
+    }
+
+    /// Learns a remote command: takes the signal of a remote control, then a name for
+    /// it, and stores both.
+    fn learn_remote(&mut self) {
+        if self.plugged != Some(module::Kind::Infrared) {
+            if let Some((number, text)) = self.wording(Phrase::IRModuleMissing) {
+                self.tell(Action::Scenario(Scenario::IrTrain), &[0, number, 1]);
+                self.play([Sound::Speech(text.into())]);
+            }
+
+            return;
+        }
+
+        if self.remotes.is_full() {
+            self.tell_learning(0);
+            self.say(Phrase::IRTrainFull);
+            return;
+        }
+
+        self.tell_learning(1);
+        self.say(Phrase::IRTrainScanning);
+
+        let Some(signal) = Self::scan_remote() else {
+            self.say(Phrase::IRTrainScanTimeout);
+            return;
+        };
+
+        self.tell_learning(2);
+        self.say(Phrase::IRTrainScanSuccess);
+        self.tell_learning(3);
+        self.say(Phrase::IRTrainAskPhrase);
+
+        loop {
+            let refusal = match self.ask_voice(Request::Words(self.commands_and_remotes())) {
+                Some(Answer::Command(Heard::Nothing(name))) if !name.is_empty() => {
+                    if self.remotes.names().any(|known| too_similar(&name, known)) {
+                        Phrase::IRTrainTooSimilar
+                    } else {
+                        let command = RemoteCommand { name, signal };
+
+                        if self.remotes.add(command) {
+                            self.tell_learning(4);
+                            self.say(Phrase::IRTrainSaved);
+                        }
+
+                        return;
+                    }
+                }
+                Some(Answer::Command(Heard::Nothing(_))) => {
+                    self.say(Phrase::IRTrainPhraseTimeout);
+                    return;
+                }
+                Some(Answer::Command(Heard::Command {
+                    index, transcript, ..
+                })) => {
+                    let known = index.checked_sub(ACTIVATIONS.len());
+                    let known = known.and_then(|index| self.remotes.names().nth(index));
+
+                    if known.is_some_and(|known| too_similar(&transcript, known)) {
+                        Phrase::IRTrainTooSimilar
+                    } else {
+                        Phrase::IRActionReserved
+                    }
+                }
+                _ => return,
+            };
+
+            log::info!("infrared: name refused: {refusal:?}");
+            self.say(refusal);
+        }
+    }
+
+    /// Sends the learned remote command at `index`, and says so. Without the infrared
+    /// module nothing happens, as in the C++ firmware.
+    fn replay_remote(&mut self, index: usize) {
+        let Some(command) = self.remotes.get(index) else {
+            log::error!("remote command {index} is not in the list");
+            return;
+        };
+
+        log::info!("heard remote command {index}: {:?}", command.name);
+
+        if self.plugged != Some(module::Kind::Infrared) {
+            return;
+        }
+
+        if let Err(error) = infrared::send(&command.signal) {
+            log::error!("infrared: cannot send: {error}");
+        }
+
+        self.tell(
+            Action::Scenario(Scenario::IrAction),
+            &[u8::try_from(index).unwrap_or(u8::MAX)],
+        );
+        self.say(Phrase::IRActionDone);
+    }
+
+    /// Forgets the remote command whose name the user says next.
+    fn forget_remote(&mut self) {
+        let tell = |robot: &Self, state: u8| {
+            robot.tell(Action::Scenario(Scenario::IrForget), &[state]);
+        };
+
+        if self.remotes.names().next().is_none() {
+            tell(self, 3);
+            self.say(Phrase::IRListEmpty);
+            return;
+        }
+
+        tell(self, 0);
+        self.say(Phrase::IRForgetAskCommand);
+
+        let names = self.remotes.names().map(|name| {
+            let phrase = FuzzyPhrase {
+                phonemes: name,
+                core: None,
+                threshold: REMOTE_NAME_THRESHOLD,
+            };
+
+            (name, phrase)
+        });
+
+        match self.ask_voice(Request::Words(names.collect())) {
+            Some(Answer::Command(Heard::Command { index, .. })) if self.remotes.remove(index) => {
+                tell(self, 2);
+                self.say(Phrase::IRForgetSuccess);
+            }
+            Some(Answer::Command(Heard::Nothing(heard))) if heard.is_empty() => {
+                self.say(Phrase::IRForgetTimeout);
+            }
+            Some(Answer::Command(Heard::Command { .. } | Heard::Nothing(_))) => {
+                tell(self, 1);
+                self.say(Phrase::IRForgetUnknown);
+            }
+            _ => {}
+        }
+    }
+
+    /// Forgets all remote commands.
+    fn forget_remotes(&mut self) {
+        let empty = self.remotes.names().next().is_none();
+
+        if !empty {
+            self.remotes.clear();
+        }
+
+        self.tell(Action::Scenario(Scenario::IrForgetAll), &[u8::from(empty)]);
+        self.say(if empty {
+            Phrase::IRForgetAllEmpty
+        } else {
+            Phrase::IRForgetAllSuccess
+        });
+    }
+
     /// Notes that the new gas module is set up, says so and tells the controller.
     fn gas_set_up(&mut self) {
         self.gas_ready_at = None;
@@ -1406,6 +1644,13 @@ impl Robot {
 
     /// Says that a module was plugged in or taken off, and tells the controller.
     fn module_changed(&mut self, event: modules::Event) {
+        let before = self.plugged == Some(module::Kind::Infrared);
+        let infrared_now = event.inserted && event.kind == Some(module::Kind::Infrared);
+
+        if before != infrared_now {
+            infrared::connect(infrared_now);
+        }
+
         let new_gas = event.kind == Some(module::Kind::Gas) && !self.settings.get().gas_configured;
         let phrase = if new_gas && event.inserted {
             Phrase::GasModuleFirstInsert
@@ -1652,6 +1897,9 @@ impl Robot {
             }
             Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
             Scenario::GasModule => return self.air_quality(),
+            Scenario::IrTrain => return self.learn_remote(),
+            Scenario::IrForget => return self.forget_remote(),
+            Scenario::IrForgetAll => return self.forget_remotes(),
             Scenario::IntruderDetectionOn => return self.arm_alarm(scenario, true),
             Scenario::IntruderDetectionOff => return self.arm_alarm(scenario, false),
             Scenario::TempHumModule => return self.climate(),

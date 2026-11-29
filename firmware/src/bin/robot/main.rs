@@ -8,7 +8,7 @@ use bm8563::{Bm8563, DateTime};
 use butterbot_behaviour::lights::Lights;
 use butterbot_firmware::alarm::Alarm;
 use butterbot_firmware::audio::Audio;
-use butterbot_firmware::base::{self, Base};
+use butterbot_firmware::base::{self, Base, BusDevice, SharedBus};
 use butterbot_firmware::battery::{self, EXPANDER_CALIB_EN};
 use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
@@ -17,6 +17,7 @@ use butterbot_firmware::link::Link;
 use butterbot_firmware::module_lights::ModuleLights;
 use butterbot_firmware::modules::{self, Connector};
 use butterbot_firmware::motion::{self, BottomSensor, Sensors};
+use butterbot_firmware::remotes::Remotes;
 use butterbot_firmware::robot::{Parts, Robot};
 use butterbot_firmware::settings::Store;
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
@@ -158,6 +159,17 @@ fn report_regularly() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Sets the accelerometer up.
+fn accelerometer(bus: SharedBus) -> Result<Sc7a20<BusDevice>, String> {
+    let mut accelerometer = Sc7a20::new(MutexDevice::new(bus));
+
+    accelerometer
+        .init(&mut FreeRtos)
+        .map_err(|error| format!("accelerometer: {error:?}"))?;
+
+    Ok(accelerometer)
+}
+
 /// Switches the amplifier of the speaker on or off.
 fn switch_amplifier(expander: &SharedExpander, on: bool) {
     let mut expander = expander.lock().unwrap_or_else(PoisonError::into_inner);
@@ -234,6 +246,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // the partition holds the bonds and settings of the stock firmware.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
     let settings = Store::open(nvs.clone())?;
+    let remotes = Remotes::open(nvs.clone())?;
     let stored = settings.get();
     let bottom_sensor = BottomSensor::new(stored.bottom_sensor);
     let driver = Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?);
@@ -242,16 +255,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     report_regularly()?;
 
-    let mut accelerometer = Sc7a20::new(MutexDevice::new(bus));
-
-    accelerometer
-        .init(&mut FreeRtos)
-        .map_err(|error| format!("accelerometer: {error:?}"))?;
-
     let motions = motion::watch(Sensors {
         base: base.clone(),
         base_events,
-        accelerometer,
+        accelerometer: accelerometer(bus)?,
         bottom_sensor: bottom_sensor.clone(),
     })?;
     let (battery, gas) = battery::watch(battery::Hardware {
@@ -270,6 +277,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         modules,
         alarm,
         intrusions,
+        remotes,
         gas,
         battery,
         motions,
