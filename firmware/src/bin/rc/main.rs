@@ -1,8 +1,8 @@
 //! Phase 4, third step: remote control.
 //!
-//! When the controller starts remote control, the robot joins its Wi-Fi network and reports
-//! that there is no camera feed. The controller then opens its remote-control screen and
-//! sends the joystick position, which the robot turns into motor speeds.
+//! When the controller starts remote control, the robot joins its Wi-Fi network, starts the
+//! camera feed and reports whether it runs. The controller then opens its remote-control
+//! screen and sends the joystick position, which the robot turns into motor speeds.
 //!
 //! ```mermaid
 //! stateDiagram-v2
@@ -16,21 +16,24 @@
 //! scaled down to [`SPEED_LIMIT`], because this build is for checks on a desk.
 
 use butterbot_base_board::{BaseBoard, Event as BaseEvent, MAX_EVENTS, MOTOR_KEEP_ALIVE_MS};
+use butterbot_firmware::camera::Camera;
 use butterbot_firmware::diagnostics::free_internal_ram;
+use butterbot_firmware::feed::{Feed, SharedCamera};
 use butterbot_firmware::link::{Channel, Event, Link};
 use butterbot_firmware::station::Station;
 use butterbot_protocol::{Action, Command, Drive, Idle, Message, Network, Rc};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::FreeRtos;
+use esp_idf_svc::hal::gpio::PinDriver;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::units::FromValueType;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sys;
 use std::error::Error;
-use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Speed of the main I²C bus.
@@ -54,6 +57,10 @@ struct Remote {
     station: Station,
     /// The base board with the motors.
     base: Base,
+    /// The camera; `None` if it did not start.
+    camera: Option<SharedCamera>,
+    /// The camera feed to the controller, while it runs.
+    feed: Option<Feed>,
     /// Whether the controller drives the robot right now.
     driving: bool,
     /// The speeds the motors are commanded to, left and right.
@@ -90,12 +97,18 @@ impl Remote {
 
         self.driving = true;
 
-        let no_feed = Message {
+        self.feed = self.camera.as_ref().and_then(|camera| {
+            Feed::start(Arc::clone(camera))
+                .inspect_err(|error| log::error!("cannot start the camera feed: {error}"))
+                .ok()
+        });
+
+        let feed_status = Message {
             action: Action::Rc(Rc::FeedStatus),
-            payload: vec![0],
+            payload: vec![u8::from(self.feed.is_some())],
         };
 
-        if let Err(error) = self.link.send(&no_feed) {
+        if let Err(error) = self.link.send(&feed_status) {
             log::error!("cannot report the feed status: {error}");
         }
     }
@@ -105,6 +118,7 @@ impl Remote {
     fn exit(&mut self) {
         self.driving = false;
         self.set_speeds((0, 0));
+        self.feed = None;
         self.station.leave();
 
         // Fails when the controller is the reason for the exit, because it is gone.
@@ -184,6 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bus = I2cDriver::new(peripherals.i2c0, pins.gpio47, pins.gpio48, &config)?;
     let mut base = BaseBoard::new(bus);
 
+    // The camera driver configures the sensor over the bus above. Remote control works
+    // without a camera; the controller then shows no picture.
+    let camera = Camera::start(PinDriver::output(pins.gpio18)?)
+        .inspect_err(|error| log::error!("no camera: {error}"))
+        .ok()
+        .map(|camera| Arc::new(Mutex::new(camera)));
+
     // The reset stops the motors, whatever ran before.
     base.reset(&mut FreeRtos)
         .map_err(|error| format!("base board: {error:?}"))?;
@@ -199,6 +220,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         link,
         station,
         base,
+        camera,
+        feed: None,
         driving: false,
         speeds: (0, 0),
     };

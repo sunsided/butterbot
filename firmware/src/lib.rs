@@ -3,6 +3,7 @@
 pub mod audio;
 pub mod camera;
 pub mod diagnostics;
+pub mod feed;
 pub mod link;
 pub mod speaker;
 pub mod speech;
