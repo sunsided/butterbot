@@ -25,6 +25,7 @@
 
 use crate::audio::{Audio, Sound};
 use crate::base::{Base, BusDevice};
+use crate::faces;
 use crate::feed::{Feed, SharedCamera};
 use crate::light::Light;
 use crate::link::{Channel, Event, Link};
@@ -115,6 +116,40 @@ const SPEECH_LONGEST: Duration = Duration::from_secs(30);
 
 /// The pause between asking for a question and listening for it.
 const QUESTION_PAUSE: Duration = Duration::from_millis(800);
+
+/// How long the robot looks for a face before it gives up.
+const FACE_SEARCH: Duration = Duration::from_secs(8);
+
+/// The file with the face the robot knows.
+const FACES_FILE: &core::ffi::CStr = c"/spiffs/face.db";
+
+/// What the robot tells the controller about a search for a face (`FaceDetectData::State`
+/// of the C++ firmware).
+#[derive(Debug, Clone, Copy)]
+#[repr(u8)]
+enum FaceState {
+    /// The robot looks for a face.
+    Scanning,
+    /// It sees its owner.
+    Recognized,
+    /// It sees somebody else.
+    NotRecognized,
+    /// It sees nobody.
+    NoFaceFound,
+    /// It has an owner already.
+    AlreadySaved,
+    /// It has a new owner.
+    NewOwner,
+}
+
+/// What a search for a face is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FaceSearch {
+    /// Say who is there.
+    Recognize,
+    /// Take the face as the owner's.
+    Learn,
+}
 
 /// Stack of the thread that listens for voice commands, in bytes.
 const VOICE_STACK_BYTES: usize = 8 * 1024;
@@ -809,6 +844,96 @@ impl Robot {
         self.play([Sound::Speech(text)]);
     }
 
+    /// Tells the controller about the search for a face and says the phrase for it.
+    fn face_report(&mut self, state: FaceState, phrase: Phrase) {
+        log::info!("face: {state:?}");
+
+        self.tell(Action::Scenario(Scenario::FaceDetect), &[state as u8]);
+        self.say(phrase);
+    }
+
+    /// Looks for a face for up to [`FACE_SEARCH`], to say who it is or to take it as the
+    /// owner's. The models are loaded for the search only.
+    fn face(&mut self, search: FaceSearch) {
+        let Some(camera) = self.camera.clone() else {
+            log::error!("no camera to look with");
+            return;
+        };
+
+        let (Some(mut detector), Some(mut recognizer)) =
+            (faces::Detector::load(), faces::Recognizer::open(FACES_FILE))
+        else {
+            log::error!("no memory for the face models");
+            return;
+        };
+
+        if search == FaceSearch::Learn && recognizer.known() > 0 {
+            self.face_report(FaceState::AlreadySaved, Phrase::FaceAlreadyOwner);
+            return;
+        }
+
+        self.face_report(FaceState::Scanning, Phrase::FaceScanStart);
+
+        let start = Instant::now();
+        let mut found = None;
+
+        while found.is_none() && start.elapsed() < FACE_SEARCH {
+            let mut camera = camera.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(picture) = camera.capture() else {
+                continue;
+            };
+
+            found = match search {
+                FaceSearch::Recognize => {
+                    let (faces, alike) = recognizer.look(&mut detector, &picture);
+
+                    (!faces.is_empty()).then_some(if alike.is_some() {
+                        (FaceState::Recognized, Phrase::FaceOwnerRecognized)
+                    } else {
+                        (FaceState::NotRecognized, Phrase::FaceStrangerRecognized)
+                    })
+                }
+                FaceSearch::Learn => {
+                    let (_, learned) = recognizer.learn(&mut detector, &picture);
+
+                    learned.then_some((FaceState::NewOwner, Phrase::FaceRegistered))
+                }
+            };
+        }
+
+        // Before the robot speaks: the models take two and a half megabytes.
+        drop((detector, recognizer));
+
+        let (state, phrase) = found.unwrap_or((FaceState::NoFaceFound, Phrase::FaceNotDetected));
+
+        self.face_report(state, phrase);
+    }
+
+    /// Forgets the face of the owner, and says whether there was one.
+    fn forget_face(&mut self) {
+        let Some(mut recognizer) = faces::Recognizer::open(FACES_FILE) else {
+            log::error!("no memory for the face model");
+            return;
+        };
+
+        let had_face = recognizer.known() > 0 && recognizer.forget();
+
+        drop(recognizer);
+        log::info!("face forgotten: {had_face}");
+
+        let phrase = if had_face {
+            Phrase::FaceForgotten
+        } else {
+            Phrase::FaceNoOwner
+        };
+
+        self.tell(
+            Action::Scenario(Scenario::FaceDetectForget),
+            &[u8::from(had_face)],
+        );
+        self.say(phrase);
+    }
+
     /// Says what time it is, or that the clock is not set, and tells the controller.
     fn current_time(&mut self) {
         let read = self.clock.read_datetime();
@@ -918,6 +1043,9 @@ impl Robot {
             Scenario::EightBall => return self.eight_ball(),
             Scenario::CurrentTime => return self.current_time(),
             Scenario::WhatsThis => return self.whats_this(),
+            Scenario::FaceDetect if detail == 0 => return self.face(FaceSearch::Recognize),
+            Scenario::FaceDetect if detail == 1 => return self.face(FaceSearch::Learn),
+            Scenario::FaceDetectForget => return self.forget_face(),
             Scenario::DiceRoll => return self.dice(dice::Kind::from_detail(detail)),
             Scenario::Joke => Phrase::Joke,
             Scenario::Fact => Phrase::Fact,
