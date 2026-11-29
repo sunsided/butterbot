@@ -34,12 +34,13 @@ use crate::module_lights::ModuleLights;
 use crate::modules::{self, SharedModuleBus};
 use crate::motion::BottomSensor;
 use crate::objects;
+use crate::power;
 use crate::settings::Store;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
 use bm8563::Bm8563;
-use butterbot_behaviour::battery::{Charge, Level, Remark, status_message};
+use butterbot_behaviour::battery::{Charge, Level, Remark, ShutdownReason, status_message};
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
 use butterbot_behaviour::climate::{self, Reading, Scale};
 use butterbot_behaviour::clock;
@@ -655,6 +656,7 @@ impl Robot {
             }
             (_, ButtonAction::Pressed) => self.release_used = false,
             (State::Idle, ButtonAction::ShortPress) if !self.release_used => self.listen(),
+            (_, ButtonAction::PowerOff) => self.shut_down(ShutdownReason::Command),
             _ => {}
         }
     }
@@ -1108,15 +1110,35 @@ impl Robot {
                     self.battery_remark = Some(Remark::Low);
                 }
 
-                // shortcut: the C++ firmware says goodbye and switches the robot off
-                // here. Switching off is not ported, so the robot only logs it.
                 if level == Level::Critical && self.charge == Charge::Unplugged {
-                    log::error!("battery critical: the robot should switch off now");
+                    self.tell_battery();
+                    self.shut_down(ShutdownReason::Battery);
                 }
             }
         }
 
         self.tell_battery();
+    }
+
+    /// Says goodbye, tells the controller, and switches the robot off. Never returns.
+    fn shut_down(&mut self, reason: ShutdownReason) -> ! {
+        log::info!("shutting down: {reason:?}");
+        self.base.stop();
+        self.audio.stop();
+        self.module_lights.set_plugged(false);
+
+        // shortcut: the status light does not blink for an empty battery as in the C++
+        // firmware; it does what it does for any speech.
+        if let Some((number, text)) = self.wording(reason.phrase()) {
+            self.tell(
+                Action::Scenario(Scenario::Shutdown),
+                &reason.message(number),
+            );
+            self.play([Sound::Speech(text.into())]);
+        }
+
+        self.audio.stop();
+        power::off(|| self.button_pin.is_high())
     }
 
     /// Tells the controller how full the battery is and whether the charger is
@@ -1501,6 +1523,7 @@ impl Robot {
             Scenario::SettingsActivity => {
                 return self.set_activity(settings::activity_of_detail(detail));
             }
+            Scenario::Shutdown => self.shut_down(ShutdownReason::Command),
             Scenario::TempHumModule => return self.climate(),
             Scenario::TempHumScaleCelsius => return self.set_scale(scenario, Scale::Celsius),
             Scenario::TempHumScaleFahrenheit => {

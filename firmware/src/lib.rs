@@ -13,6 +13,7 @@ pub mod module_lights;
 pub mod modules;
 pub mod motion;
 pub mod objects;
+pub mod power;
 pub mod robot;
 pub mod settings;
 pub mod speaker;

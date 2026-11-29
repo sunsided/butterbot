@@ -182,6 +182,33 @@ impl Remark {
     }
 }
 
+/// Why the robot switches itself off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownReason {
+    /// It was told to, by voice or with the power button.
+    Command,
+    /// The battery is empty.
+    Battery,
+}
+
+impl ShutdownReason {
+    /// What the robot says before it goes.
+    #[must_use]
+    pub fn phrase(self) -> Phrase {
+        match self {
+            Self::Command => Phrase::TurningOff,
+            Self::Battery => Phrase::BatteryCritical,
+        }
+    }
+
+    /// The payload of the message to the controller (`ShutdownData` of the C++
+    /// firmware): the wording and the reason.
+    #[must_use]
+    pub fn message(self, wording: u8) -> [u8; 2] {
+        [wording, u8::from(self == Self::Battery)]
+    }
+}
+
 /// The payload of the battery report to the controller (`BatteryLevelData` of the C++
 /// firmware).
 #[must_use]

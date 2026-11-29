@@ -100,7 +100,7 @@ themselves becomes Rust.
 | 3 | Voice in: commands and phrase matching | Done: the robot recognizes the stock voice commands |
 | 4 | Bluetooth: controller link and phone services | Controller link done: the stock controller drives the robot. The service for the Android app answers a test peer, not yet the app. Not ported: the Apple services (notifications, media, time), messages about what the robot does |
 | 5 | Vision: camera, faces, objects | Done as parts: the camera works, the stock controller shows its picture during remote control, the robot finds, learns, recognizes and forgets a face, and names objects. They become behaviour in phase 6 |
-| 6 | Behaviour: state machine and routines | In progress: the robot listens and answers commands, is driven by the stock controller with the camera picture, tells jokes, the time, dice and what it sees, knows its owner's face, notices modules (LED and temperature working), complains about being picked up, talks on its own while idle, remembers its settings, and reports its battery. Not ported: driving on its own, the other modules, phone features, switching off on an empty battery |
+| 6 | Behaviour: state machine and routines | In progress: the robot listens and answers commands, is driven by the stock controller with the camera picture, tells jokes, the time, dice and what it sees, knows its owner's face, notices modules (LED and temperature working), complains about being picked up, talks on its own while idle, remembers its settings, reports its battery, and switches itself off on command. Not ported: driving on its own, the other modules, phone features |
 
 ## Getting started
 

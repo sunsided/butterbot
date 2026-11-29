@@ -1,6 +1,6 @@
 //! The battery gauge, after `Battery` and `Hysteresis` of the C++ firmware.
 
-use butterbot_behaviour::battery::{Charge, Gauge, Level, Remark, status_message};
+use butterbot_behaviour::battery::{Charge, Gauge, Level, Remark, ShutdownReason, status_message};
 
 /// The ADC reading in mV for a charge in percent, on an uncalibrated board.
 fn reading(percent: f32) -> f32 {
@@ -76,4 +76,10 @@ fn the_controller_is_told_level_and_charger() {
     assert_eq!(Remark::Low.message(2), [2, 1]);
     assert_eq!(Remark::Charging.message(0), [0, 2]);
     assert_eq!(Remark::ChargingFull.message(1), [1, 3]);
+}
+
+#[test]
+fn the_controller_is_told_why_the_robot_goes() {
+    assert_eq!(ShutdownReason::Command.message(3), [3, 0]);
+    assert_eq!(ShutdownReason::Battery.message(1), [1, 1]);
 }
