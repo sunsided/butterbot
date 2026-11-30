@@ -157,3 +157,61 @@ fn only_some_windows_take_new_details() {
     assert!(!follows_updates(Action::Scenario(Scenario::Joke)));
     assert!(!follows_updates(Action::Idle(Idle::Wander)));
 }
+
+#[test]
+fn a_module_is_named_when_it_comes_and_mourned_when_it_goes() {
+    let parts = |details: &[u8]| {
+        window(Action::Idle(Idle::ModuleChange), details)
+            .unwrap()
+            .parts
+    };
+
+    assert_eq!(
+        parts(&[0, 2, 1]),
+        [
+            Part::Picture("module-led.bin"),
+            Part::Text("Light powers gained!".into())
+        ]
+    );
+    assert_eq!(parts(&[0, 2, 0])[1], Part::Text("Lost a limb".into()));
+    assert_eq!(parts(&[0, 0, 1])[0], Part::Picture("module-unplugged.bin"));
+}
+
+#[test]
+fn the_eight_ball_listens_thinks_and_answers() {
+    let parts = |details: &[u8]| {
+        window(Action::Scenario(Scenario::EightBall), details)
+            .unwrap()
+            .parts
+    };
+
+    assert_eq!(parts(&[0, 0]), [Part::Picture("listening.bin")]);
+    assert_eq!(parts(&[1, 0])[0], Part::Movie("8-ball-thinking"));
+    assert_eq!(
+        parts(&[2, 3]),
+        [Part::Text(Phrase::EightBall.outputs()[3].shown().into())]
+    );
+}
+
+#[test]
+fn learning_a_remote_control_shows_its_steps() {
+    let parts = |details: &[u8]| {
+        window(Action::Scenario(Scenario::IrTrain), details)
+            .unwrap()
+            .parts
+    };
+
+    assert_eq!(parts(&[1, 0, 0])[0], Part::Movie("ir-scan"));
+    assert_eq!(parts(&[3, 0, 0]), [Part::Picture("listening.bin")]);
+    assert_eq!(parts(&[4, 0, 0])[0], Part::Picture("ir-saved.bin"));
+    assert_eq!(parts(&[1, 0, 1])[0], Part::Picture("module-unplugged.bin"));
+}
+
+#[test]
+fn looking_for_a_face_asks_to_come_closer() {
+    let scanning = window(Action::Scenario(Scenario::FaceDetect), &[0]).unwrap();
+
+    assert_eq!(scanning.parts.len(), 3);
+    assert_eq!(scanning.parts[0], Part::Movie("face-scan"));
+    assert!(follows_updates(Action::Scenario(Scenario::FaceDetect)));
+}

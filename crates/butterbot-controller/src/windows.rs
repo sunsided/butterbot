@@ -4,10 +4,9 @@
 //! The robot sends numbers; the sentences come from the copy of its phrases that the
 //! controller has.
 //!
-//! Not ported yet: the windows that change while they are on screen, show numbers or have
-//! more than a picture and a sentence. They show their title only: summon, the eight ball,
-//! the dice, the time, faces, the infrared remote, temperature, notifications, music
-//! titles, objects and changed modules.
+//! Not ported yet: the windows that show numbers or more than pictures and sentences. They
+//! show their title only: the dice, the time, temperature, notifications, music titles
+//! and objects.
 
 use butterbot_phrases::Phrase;
 use butterbot_protocol::{Action, Idle, Message, Scenario};
@@ -50,16 +49,98 @@ fn text(title: &'static str, sentence: impl Into<String>) -> Window {
 
 /// A window with a picture above a sentence. A name without a dot is the folder of a
 /// moving picture.
-fn pictured(title: &'static str, picture: &'static str, sentence: impl Into<String>) -> Window {
-    let picture = if picture.contains('.') {
-        Part::Picture(picture)
-    } else {
-        Part::Movie(picture)
-    };
-
+fn pictured(title: &'static str, name: &'static str, sentence: impl Into<String>) -> Window {
     Window {
         title,
-        parts: vec![picture, Part::Text(sentence.into())],
+        parts: vec![picture(name), Part::Text(sentence.into())],
+    }
+}
+
+/// A picture of the theme by its name. A name without a dot is the folder of a moving
+/// picture.
+fn picture(name: &'static str) -> Part {
+    if name.contains('.') {
+        Part::Picture(name)
+    } else {
+        Part::Movie(name)
+    }
+}
+
+/// A window with a picture only.
+fn wordless(title: &'static str, name: &'static str) -> Window {
+    Window {
+        title,
+        parts: vec![picture(name)],
+    }
+}
+
+/// The hint for everything that looks for a face.
+const FACE_HINT: &str = "Keep face 0.5M from camera";
+
+/// The window about a module that was plugged in or pulled. The details are the wording,
+/// the kind of module and whether it was plugged in.
+fn module(details: &[u8]) -> Window {
+    let title = "Module Change";
+
+    if details.get(2).is_none_or(|&inserted| inserted == 0) {
+        return pictured(title, "module-unplugged.bin", "Lost a limb");
+    }
+
+    match details[1] {
+        1 => pictured(title, "module-temp.bin", "Weather brain plugged!"),
+        2 => pictured(title, "module-led.bin", "Light powers gained!"),
+        3 => pictured(title, "module-intruder.bin", "Motion paranoia activated!"),
+        4 => pictured(title, "module-gas.bin", "Air sniffer attached!"),
+        5 => pictured(title, "module-ir.bin", "IR powers acquired!"),
+        6 => pictured(title, "module-perf.bin", "Tinkering mode unlocked!"),
+        _ => pictured(title, "module-unplugged.bin", "Unknown module detected!"),
+    }
+}
+
+/// The window of looking for the face of the owner, by its state.
+fn face(state: u8) -> Window {
+    let title = "Face Detection";
+
+    match state {
+        0 => {
+            let mut scanning = pictured(title, "face-scan", "Analyzing flesh geometry");
+
+            scanning.parts.push(Part::Text(FACE_HINT.into()));
+            scanning
+        }
+        1 => pictured(
+            title,
+            "face-prepoznavanje.bin",
+            "It's you! Master of Butter!",
+        ),
+        2 => pictured(title, "face-neprepoznavanje.bin", "You are not my real dad"),
+        3 => pictured(title, "face-nevidi.bin", "Nothing but void"),
+        4 => pictured(title, "face-nesprema.bin", "Error: Emotional conflict"),
+        _ => pictured(title, "face-novivlasnik", "Attachment forming rapidly"),
+    }
+}
+
+/// The window of learning a remote control. The details are the state, the wording and
+/// whether the module is missing.
+fn infrared_training(details: &[u8]) -> Window {
+    let title = "IR_train";
+
+    if let [_, wording, missing, ..] = *details
+        && missing != 0
+    {
+        return pictured(
+            title,
+            "module-unplugged.bin",
+            shown(Phrase::IRModuleMissing, wording),
+        );
+    }
+
+    match details.first().copied().unwrap_or_default() {
+        0 => pictured(title, "ir-not-saved.bin", "New info denied"),
+        1 => pictured(title, "ir-scan", "Laser eyes engaged"),
+        2 => pictured(title, "ir-scanned.bin", "IR success, baby!"),
+        3 => wordless(title, "listening.bin"),
+        _ => pictured(title, "ir-saved.bin", "New power unlocked"),
     }
 }
 
@@ -136,6 +217,7 @@ pub fn follows_updates(action: Action) -> bool {
         Action::Listen
             | Action::Idle(
                 Idle::Person
+                    | Idle::ModuleChange
                     | Idle::Gas
                     | Idle::Intruder
                     | Idle::PhoneConnect
@@ -143,11 +225,37 @@ pub fn follows_updates(action: Action) -> bool {
             )
             | Action::Scenario(
                 Scenario::GasModule
+                    | Scenario::EightBall
+                    | Scenario::FaceDetect
+                    | Scenario::FaceDetectForget
+                    | Scenario::IrTrain
+                    | Scenario::IrForget
+                    | Scenario::IrForgetAll
+                    | Scenario::IrList
                     | Scenario::IrAction
                     | Scenario::VoiceControl
                     | Scenario::SettingsActivity
             )
     )
+}
+
+/// The window of a command to the infrared module other than learning, by its state.
+fn infrared(scenario: Scenario, state: u8) -> Window {
+    match (scenario, state) {
+        (Scenario::IrForget, 0) => wordless("IR_forget", "listening.bin"),
+        (Scenario::IrForget, 1) => pictured("IR_forget", "ir-unknown.bin", "IR confusion"),
+        (Scenario::IrForget, 2) => pictured("IR_forget", "ir-delete", "Memory purged"),
+        (Scenario::IrForget, _) => pictured("IR_forget", "ir-no-actions.bin", "Nothing to forget"),
+        (Scenario::IrForgetAll, 0) => pictured("IR Forget All", "ir-delete", "Memory purged"),
+        (Scenario::IrForgetAll, _) => {
+            pictured("IR Forget All", "ir-no-actions.bin", "Nothing to forget")
+        }
+        (Scenario::IrList, 0) => {
+            pictured("IR_list", "ir-no-actions.bin", "Blank slate, smooth brain")
+        }
+        (Scenario::IrList, _) => pictured("IR_list", "ir-list", "Behold my IR powers"),
+        _ => pictured("IR_action", "ir-play.bin", "Light magic activated"),
+    }
 }
 
 /// The window for a report of the robot. `None` for a report that has no window.
@@ -204,12 +312,13 @@ fn describe_idle(idle: Idle, details: &[u8], random: u32) -> Option<Window> {
 
             text("Poke", shown(phrase, second))
         }
-        Idle::Summon => bare("Summon"),
+        // Whatever the phase.
+        Idle::Summon => pictured("Summon", "face-scan", FACE_HINT),
         Idle::Fall => pictured("Fall", "fall.bin", "My dignity... slipping"),
         Idle::UpsideDown => pictured("Upside Down", "upside-down.bin", "Wrong way, human"),
         Idle::PickUp => pictured("Pick Up", "pick-up.bin", "Unhand me, mortal"),
         Idle::Shake => pictured("Shake", "shake", "Blender mode??? Nooooooo"),
-        Idle::ModuleChange => bare("Module Change"),
+        Idle::ModuleChange => module(details),
         Idle::Gas => gas(details),
         // The sentence comes first here.
         Idle::Intruder => {
@@ -278,7 +387,18 @@ fn describe_scenario(scenario: Scenario, details: &[u8]) -> Option<Window> {
 
     Some(match scenario {
         Scenario::ReadNotifs => return None,
-        Scenario::EightBall => bare("Eight Ball"),
+        // The details are the phase and the wording of the answer.
+        Scenario::EightBall => match first {
+            0 => wordless("Eight Ball", "listening.bin"),
+            1 => pictured("Eight Ball", "8-ball-thinking", "Consulting the void"),
+            _ => text(
+                "Eight Ball",
+                shown(
+                    Phrase::EightBall,
+                    details.get(1).copied().unwrap_or_default(),
+                ),
+            ),
+        },
         Scenario::Fact => text("Fact", shown(Phrase::Fact, first)),
         Scenario::Joke => text("Joke", shown(Phrase::Joke, first)),
         Scenario::PassTheButter => text("Pass The Butter", shown(Phrase::PassTheButter, first)),
@@ -294,13 +414,17 @@ fn describe_scenario(scenario: Scenario, details: &[u8]) -> Option<Window> {
             _ => pictured("Voice Control", "arrow-180.bin", "Dramatic U turn"),
         },
         Scenario::Dance => pictured("Dance", "dance", "Rhythm.exe unleashed"),
-        Scenario::FaceDetect => bare("Face Detection"),
-        Scenario::FaceDetectForget => bare("Face Forget"),
-        Scenario::IrTrain => bare("IR_train"),
-        Scenario::IrForget => bare("IR_forget"),
-        Scenario::IrForgetAll => bare("IR Forget All"),
-        Scenario::IrList => bare("IR_list"),
-        Scenario::IrAction => pictured("IR_action", "ir-play.bin", "Light magic activated"),
+        Scenario::FaceDetect => face(first),
+        Scenario::FaceDetectForget if first == 0 => {
+            pictured("Face Forget", "face-nemaspremljeno.bin", "Forget... What?")
+        }
+        Scenario::FaceDetectForget => {
+            pictured("Face Forget", "face-izbrisano.bin", "Void where love was")
+        }
+        Scenario::IrTrain => infrared_training(details),
+        Scenario::IrForget | Scenario::IrForgetAll | Scenario::IrList | Scenario::IrAction => {
+            infrared(scenario, first)
+        }
         Scenario::LedModule => light(
             "LED Module",
             "module-led.bin",
