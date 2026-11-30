@@ -11,6 +11,8 @@ enum BottomSensor = off | reduced | on
 record Build:
   # The robot.
   robot?: Robot @id(1)
+  # The controller.
+  controller?: Controller @id(2)
 
 record Robot:
   # Loudness of the speaker, from silent (0) to full (1).
@@ -26,3 +28,25 @@ record Robot:
   # the robot within a second in four of five moves, with nothing under it but table.
   # "reduced" is the default of the stock firmware.
   bottom_sensor?: BottomSensor @id(3)
+
+record Controller:
+  # The readings between which the joystick moves. No two sticks are alike; without this
+  # the firmware assumes what the stock firmware does, and a stick that travels less
+  # never gives the robot full speed. The bring-up firmware shows the readings:
+  # task controller:flash BIN=bringup
+  joystick?: Joystick @id(1)
+
+record Joystick:
+  # Left to right.
+  horizontal?: Travel @id(1)
+  # Backward to forward.
+  vertical?: Travel @id(2)
+
+# The readings of one axis of the joystick, 0 to 4095, lowest first.
+record Travel:
+  # The reading at the end with the low readings: right, or backward.
+  low: u16 @range(0..4095) @id(1)
+  # The reading with the stick at rest.
+  rest: u16 @range(0..4095) @id(2)
+  # The reading at the end with the high readings: left, or forward.
+  high: u16 @range(0..4095) @id(3)

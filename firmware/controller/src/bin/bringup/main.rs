@@ -5,11 +5,16 @@
 //! - Manual override: power light.
 //! - Joystick pressed: the display is dimmed.
 //!
+//! The lines `x y` are what the robot would get, `h v` the readings of the two axes: move
+//! the stick to its four ends and put the readings into `butterbot.nova`, see
+//! `butterbot.novs`.
+//!
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::Level;
 use butterbot_controller::joystick::{Joystick, SAMPLE_MS};
 use butterbot_controller_firmware::battery;
+use butterbot_controller_firmware::config;
 use butterbot_controller_firmware::display::Panel;
 use butterbot_controller_firmware::lights::{Light, Lights, Pins};
 use butterbot_controller_firmware::power;
@@ -96,7 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let mut horizontal = AdcChannelDriver::new(&adc, pins.gpio5, &raw)?;
     let mut vertical = AdcChannelDriver::new(&adc, pins.gpio4, &raw)?;
-    let mut joystick = Joystick::default();
+    let mut joystick = Joystick::new(config::JOYSTICK_HORIZONTAL, config::JOYSTICK_VERTICAL);
 
     // Pressed is low. In the order of `LIT`.
     let buttons = [
@@ -124,8 +129,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let pressed = switch_lights(&buttons, &mut lights)?;
 
+        // The smoothed readings, for the travel of the stick in the build settings.
+        let (h, v) = joystick.smoothed().unwrap_or_default();
         let text = format!(
-            "x {:4}  y {:4}\nbattery {percent:.0} %\n{:?}\n{}",
+            "x {:4}  y {:4}\nh {h:4.0}  v {v:4.0}\nbattery {percent:.0} %\n{:?}\n{}",
             position.x,
             position.y,
             gauge.level(),

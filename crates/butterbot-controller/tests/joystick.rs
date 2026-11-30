@@ -1,6 +1,6 @@
 //! The joystick, after `Joystick::mapSample` and `RCScreen::loop` of the C++ firmware.
 
-use butterbot_controller::joystick::{Axis, Joystick, Sender};
+use butterbot_controller::joystick::{Axis, Joystick, Sender, Travel};
 use butterbot_protocol::Drive;
 
 #[test]
@@ -16,6 +16,31 @@ fn an_axis_maps_readings_to_percent() {
     assert_eq!(fresh(2_048 + 1_332), 100);
     assert_eq!(fresh(4_095), 100);
     assert_eq!(fresh(0), -100);
+}
+
+#[test]
+fn an_axis_reaches_full_deflection_at_the_ends_of_its_travel() {
+    let travel = Travel {
+        low: 1_100,
+        rest: 2_200,
+        high: 2_700,
+    };
+    let fresh = |reading| Axis::new(travel).read(reading);
+
+    assert!(travel.is_valid());
+    assert_eq!(fresh(2_200), 0);
+    assert_eq!(fresh(2_700), 100);
+    assert_eq!(fresh(1_100), -100);
+    // Half of the way to either end, cut to whole steps of a sixty-fifth.
+    assert_eq!(fresh(2_450), 49);
+    assert_eq!(fresh(1_650), -49);
+    assert!(
+        !Travel {
+            rest: 3_000,
+            ..travel
+        }
+        .is_valid()
+    );
 }
 
 #[test]

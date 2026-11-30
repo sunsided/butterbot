@@ -9,3 +9,16 @@ robot:
   # Uncomment to stop at table edges whatever the controller stored. Try it where the
   # robot drives first: under a desk lamp "on" also stopped it in the middle of a table.
   # bottom_sensor: on
+
+controller:
+  # What the stock firmware assumes for both axes. Measure your stick with
+  # "task controller:flash BIN=bringup" and put its readings here.
+  joystick:
+    horizontal:
+      low: 717
+      rest: 2048
+      high: 3379
+    vertical:
+      low: 717
+      rest: 2048
+      high: 3379

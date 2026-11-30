@@ -19,6 +19,9 @@ butterbot-protocol = { path = "../../crates/butterbot-protocol" }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }
+# Reads the build settings of the owner, butterbot.nova at the root of the repository, checked against butterbot.novs.
+novafile = { version = "0.8.1", default-features = false, features = ["serde", "schema"] }
+serde = { version = "1", features = ["derive"] }
 
 [profile.dev]
 # The app partition holds 2900 KB; unoptimized code does not fit.

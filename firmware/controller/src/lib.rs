@@ -5,6 +5,7 @@
 //! d.o.o.); the notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
 pub mod battery;
+pub mod config;
 pub mod display;
 pub mod lights;
 pub mod power;
