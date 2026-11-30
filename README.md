@@ -120,6 +120,25 @@ task firmware:build
 
 The first build downloads ESP-IDF and takes a while.
 
+## Build settings
+
+Some values are a matter of taste and have no setting in the controller. They are read
+when the firmware is built, from `firmware/butterbot.nova`, a [NOVA](https://novafile.dev/)
+file that git does not track:
+
+```sh
+cp firmware/butterbot.example.nova firmware/butterbot.nova
+```
+
+| Field | Meaning | Without the file |
+|---|---|---|
+| `gain` | Loudness of the speaker, 0 to 1 | 0.5 |
+| `speed_limit` | Highest motor speed, in percent | 60 |
+| `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start in place of what the controller stored | The stored setting counts |
+
+The schema `firmware/butterbot.novs` holds the fields and their limits; a value outside
+them stops the build with a message.
+
 ## Flashing a robot
 
 Back up the robot before the first flash. The tasks refuse to write to a board that has no

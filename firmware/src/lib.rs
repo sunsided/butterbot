@@ -5,6 +5,7 @@ pub mod audio;
 pub mod base;
 pub mod battery;
 pub mod camera;
+pub mod config;
 pub mod diagnostics;
 pub mod faces;
 pub mod feed;

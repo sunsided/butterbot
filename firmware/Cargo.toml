@@ -35,6 +35,9 @@ tca9555-ng = { path = "../crates/tca9555-ng" }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }
+# Reads the build settings of the owner, butterbot.nova, checked against butterbot.novs.
+novafile = { version = "0.8.1", default-features = false, features = ["serde", "schema"] }
+serde = { version = "1", features = ["derive"] }
 
 [profile.dev]
 # Unoptimized Rust on top of ESP-IDF does not fit comfortably and is too slow for audio.

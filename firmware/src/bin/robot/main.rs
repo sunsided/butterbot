@@ -11,6 +11,7 @@ use butterbot_firmware::audio::Audio;
 use butterbot_firmware::base::{self, Base, BusDevice, SharedBus};
 use butterbot_firmware::battery::{self, EXPANDER_CALIB_EN};
 use butterbot_firmware::camera::Camera;
+use butterbot_firmware::config::{self, GAIN};
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram, unused_stack};
 use butterbot_firmware::light::{EXPANDER_LED, Light, SharedExpander};
 use butterbot_firmware::link::Link;
@@ -48,9 +49,6 @@ const I2C_KILOHERTZ: u32 = 400;
 
 /// How long a chip may hold the clock line of an I²C bus before a transfer fails.
 const I2C_CLOCK_HELD: Duration = Duration::from_millis(100);
-
-/// Gain of the speaker: quiet, for the desk.
-const GAIN: f32 = 0.25;
 
 /// Stack of the thread that reports the memory, in bytes.
 const REPORT_STACK_BYTES: usize = 6 * 1024;
@@ -206,6 +204,21 @@ fn bus_config() -> I2cConfig {
         .timeout(I2C_CLOCK_HELD.into())
 }
 
+/// Opens the stored settings. A use of the sensor under the robot that the owner set for
+/// this build counts more than what the controller stored, and is stored in its place.
+fn open_settings(nvs: EspDefaultNvsPartition) -> Result<Store, sys::EspError> {
+    let mut settings = Store::open(nvs)?;
+
+    if let Some(mode) = config::BOTTOM_SENSOR
+        && settings.get().bottom_sensor != mode
+    {
+        log::info!("sensor under the robot: {mode:?}, by the build settings");
+        settings.update(|settings| settings.bottom_sensor = mode);
+    }
+
+    Ok(settings)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -268,7 +281,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Never `take()`: it erases the partition when it is full or has a newer format, and
     // the partition holds the bonds and settings of the stock firmware.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
-    let settings = Store::open(nvs.clone())?;
+    let settings = open_settings(nvs.clone())?;
     let remotes = Remotes::open(nvs.clone())?;
     let stored = settings.get();
     let bottom_sensor = BottomSensor::new(stored.bottom_sensor);

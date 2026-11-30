@@ -1,0 +1,20 @@
+# What an owner can set for a build of the firmware: values that have no setting in the
+# controller, and settings to force whatever the controller stored.
+#
+# Copy butterbot.example.nova to butterbot.nova and change it; without that file the
+# firmware is built with the values the example shows.
+@schema butterbot/build@1.0.0
+@root Build
+
+enum BottomSensor = off | reduced | on
+
+record Build:
+  # Loudness of the speaker, from silent (0) to full (1).
+  gain?: float @range(0..1) @id(1)
+  # Highest motor speed, in percent of full speed, for remote control and for driving
+  # on its own.
+  speed_limit?: u8 @range(1..100) @id(2)
+  # How the sensor under the robot is used, set at every start in place of what the
+  # controller stored: off ignores it, reduced ignores it while driving, on stops the
+  # robot at an edge. Left out, the stored setting counts.
+  bottom_sensor?: BottomSensor @id(3)

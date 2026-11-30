@@ -27,6 +27,7 @@ use crate::alarm::Alarm;
 use crate::audio::{Audio, Sound};
 use crate::base::{Base, BusDevice};
 use crate::battery;
+use crate::config::SPEED_LIMIT;
 use crate::faces;
 use crate::feed::{Feed, SharedCamera};
 use crate::infrared;
@@ -96,9 +97,6 @@ const SOUND_TIMEOUT: Duration = Duration::from_secs(30);
 /// How often the behaviour looks at the power button and for what the voice thread heard
 /// while nothing else happens.
 const POLL: Duration = Duration::from_millis(20);
-
-/// Highest motor speed in remote control, of 100: a limit of this port, for the desk.
-const SPEED_LIMIT: i8 = 60;
 
 /// The sounds one of which the robot plays in remote control when the controller asks.
 const RC_SOUNDS: [&str; 21] = [
