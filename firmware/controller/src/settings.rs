@@ -3,12 +3,13 @@
 //! of the C++ firmware.
 //!
 //! The screen only draws; [`Editor`] decides what is in focus and what the values are.
-//! Not ported: the bar on top with the batteries. The C++ firmware places every line by
-//! hand; here they share one layout.
+//! The C++ firmware places every line by hand; here they share one layout.
 
 use crate::home::Window;
 use crate::screen::Screen;
+use crate::top_bar::TopBar;
 use crate::ui::{self, Page};
+use butterbot_behaviour::battery::Level;
 use butterbot_controller::settings::{Colors, Editor, Row};
 use esp_idf_svc::sys::lvgl;
 
@@ -35,6 +36,8 @@ struct Line {
 
 /// The settings screen.
 pub struct Settings {
+    /// The bar on top.
+    pub bar: TopBar,
     /// The lines, in the order of [`Row::ALL`].
     lines: Vec<Line>,
     /// The line in focus.
@@ -53,7 +56,7 @@ impl Settings {
     /// Builds the screen for the settings in `editor`. The pictures of the theme have to
     /// be loaded.
     #[must_use]
-    pub fn open(screen: &Screen, colors: Colors, editor: &Editor) -> Self {
+    pub fn open(screen: &Screen, colors: Colors, editor: &Editor, controller: Level) -> Self {
         let page = Page::new(screen, colors.tertiary);
 
         // SAFETY: the page is alive and this is the thread of LVGL, as the screen proves.
@@ -96,6 +99,7 @@ impl Settings {
             footer(page.object(), colors);
 
             let mut settings = Self {
+                bar: TopBar::new(page.object(), colors, controller),
                 lines,
                 focus: 0,
                 blinked_ms: 0,

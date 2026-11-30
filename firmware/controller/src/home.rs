@@ -2,23 +2,20 @@
 //! robot does, or the guide to the buttons while it does nothing. `HomeScreen`, `TopBar`,
 //! `GuideElement`, `HomeWindow` and `HoldPopupWindow` of the C++ firmware.
 //!
-//! What a window shows comes from [`butterbot_controller::windows`]. Not ported: the fading
-//! of a window that goes. The C++ firmware gives each window its own spacing and text
+//! What a window shows comes from [`butterbot_controller::windows`]. The C++ firmware gives each window its own spacing and text
 //! width; here all windows share one layout.
 
 use crate::actions::List;
 use crate::movie::Movie;
 use crate::pictures::Pictures;
 use crate::screen::Screen;
+use crate::top_bar::{BAR_HEIGHT, TopBar};
 use crate::ui::{self, Page};
-use butterbot_behaviour::battery::{Charge, Level};
+use butterbot_behaviour::battery::Level;
 use butterbot_controller::settings::Colors;
 use butterbot_controller::windows::{self, Part};
 use esp_idf_svc::sys::lvgl;
 use std::ffi::CString;
-
-/// The height of the bar on top, in pixels.
-const BAR_HEIGHT: i32 = 8;
 
 /// The space between the windows and the edge, in pixels.
 const EDGE: i32 = 4;
@@ -35,11 +32,15 @@ const PICTURE_PADDING: i32 = 4;
 /// The width of a text that moves past, such as the title of a song, in pixels.
 const MARQUEE_WIDTH: i32 = 70;
 
-/// How long a picture of a charging battery stays, in ms.
-const CHARGE_FRAME_MS: u32 = 200;
+/// The space between two windows, in pixels.
+const WINDOW_GAP: i32 = 6;
 
-/// How long a nearly empty battery is shown and hidden in turn, in ms.
-const BLINK_MS: u32 = 500;
+/// How long a window takes to fade away, in ms.
+const FADE_MS: u32 = 500;
+
+/// How long a window takes to slide in, in ms. The C++ firmware leaves the time to LVGL,
+/// which takes it from the distance.
+const SLIDE_MS: u32 = 300;
 
 /// What the guide says about the buttons.
 const GUIDE: [&str; 5] = [
@@ -49,94 +50,6 @@ const GUIDE: [&str; 5] = [
     "Summon: Press to listen, hold to summon",
     "Joystick press: Actions",
 ];
-
-/// The picture for a battery level from 0 to 6; the three lowest share one.
-fn battery_picture(level: u8) -> CString {
-    let number = level.clamp(2, 6) - 1;
-
-    CString::new(format!("S:/battery-{number}.bin")).unwrap_or_default()
-}
-
-/// A battery in the bar.
-struct Battery {
-    /// The picture of the battery.
-    image: *mut lvgl::lv_obj_t,
-    /// How full the battery is, 0 to 6.
-    level: u8,
-    /// Whether it is on the charger.
-    charge: Charge,
-    /// The picture of the charging animation on screen.
-    frame: u8,
-    /// Whether the picture is hidden, for blinking.
-    hidden: bool,
-}
-
-impl Battery {
-    /// A battery at this place in the bar.
-    unsafe fn new(bar: *mut lvgl::lv_obj_t, x: i32, level: u8) -> Self {
-        // SAFETY: the caller hands in a living bar on the thread of LVGL.
-        let image = unsafe {
-            let image = ui::image(bar, &battery_picture(level));
-
-            lvgl::lv_obj_set_pos(image, x, 1);
-            image
-        };
-
-        Self {
-            image,
-            level,
-            charge: Charge::Unplugged,
-            frame: 0,
-            hidden: false,
-        }
-    }
-
-    /// Shows a picture and ends a blink.
-    fn show(&mut self, level: u8) {
-        self.hidden = false;
-
-        // SAFETY: the image lives as long as the home screen, which owns this.
-        unsafe {
-            lvgl::lv_image_set_src(self.image, battery_picture(level).as_ptr().cast());
-            ui::set_hidden(self.image, false);
-        }
-    }
-
-    /// Takes a new level and state of the charger.
-    fn set(&mut self, level: u8, charge: Charge) {
-        self.level = level.min(6);
-
-        if charge == Charge::Charging && self.charge != Charge::Charging {
-            self.frame = 0;
-        }
-
-        self.charge = charge;
-
-        match charge {
-            Charge::Unplugged => self.show(self.level),
-            Charge::Full => self.show(6),
-            // The animation owns the picture.
-            Charge::Charging => {}
-        }
-    }
-
-    /// Shows the next picture of a charging battery.
-    fn animate(&mut self) {
-        if self.charge == Charge::Charging {
-            self.frame = (self.frame + 1) % 5;
-            self.show(self.frame + 2);
-        }
-    }
-
-    /// Shows and hides a nearly empty battery in turn.
-    fn blink(&mut self) {
-        if self.level <= 1 && self.charge == Charge::Unplugged {
-            self.hidden = !self.hidden;
-            // SAFETY: the image lives as long as the home screen, which owns this.
-            unsafe { ui::set_hidden(self.image, self.hidden) };
-        }
-    }
-}
 
 /// A window: a title bar and a framed box below it.
 pub(crate) struct Window {
@@ -371,12 +284,8 @@ impl Drop for Window {
 pub struct Home {
     /// The colours of the theme.
     colors: Colors,
-    /// The battery of the robot in the bar.
-    robot: Battery,
-    /// The battery of the controller in the bar.
-    controller: Battery,
-    /// The picture that shows that the robot does not talk.
-    muted: *mut lvgl::lv_obj_t,
+    /// The bar on top.
+    pub bar: TopBar,
     /// The box the windows are in.
     container: *mut lvgl::lv_obj_t,
     /// The guide to the buttons.
@@ -385,14 +294,14 @@ pub struct Home {
     loading: *mut lvgl::lv_obj_t,
     /// The window for what the robot does.
     window: Option<Window>,
+    /// The window that was there before, while it fades, and since when it does, in ms.
+    leaving: Option<(Window, u32)>,
+    /// Since when the window slides in, in ms, and from how far above, in pixels.
+    slide: Option<(u32, i32)>,
     /// The pop-up of a held button.
     popup: Option<Window>,
     /// The list of actions, over everything but the bar.
     actions: Option<List>,
-    /// When the charging batteries last changed their picture, in ms.
-    animated_ms: u32,
-    /// When the nearly empty batteries last blinked, in ms.
-    blinked_ms: u32,
     /// What the screen is drawn on. Dropped last: it takes everything else with it.
     page: Page,
 }
@@ -405,30 +314,14 @@ impl Home {
 
         // SAFETY: the page is alive and this is the thread of LVGL, as the screen proves.
         unsafe {
-            let bar = ui::plain_box(page.object());
-
-            lvgl::lv_obj_set_size(bar, ui::percent(100), BAR_HEIGHT);
-            lvgl::lv_obj_set_style_bg_color(bar, ui::color(colors.primary), 0);
-            lvgl::lv_obj_set_style_bg_opa(bar, ui::OPAQUE, 0);
-
-            let robot = Battery::new(bar, 2, 0);
-            let controller_battery = Battery::new(bar, 109, controller as u8);
-
-            lvgl::lv_obj_set_pos(ui::image(bar, c"S:/battery-butter.bin"), 15, 1);
-            lvgl::lv_obj_set_pos(ui::image(bar, c"S:/battery-controller.bin"), 122, 1);
-            lvgl::lv_obj_set_pos(ui::image(bar, c"S:/signal3.bin"), 59, 1);
-
-            let muted = ui::image(bar, c"S:/shutup-mute.bin");
-
-            lvgl::lv_obj_set_pos(muted, 24, 1);
-            ui::set_hidden(muted, true);
-
+            let bar = TopBar::new(page.object(), colors, controller);
             let container = ui::plain_box(page.object());
 
             lvgl::lv_obj_set_pos(container, 0, BAR_HEIGHT);
             lvgl::lv_obj_set_size(container, ui::DISPLAY, ui::DISPLAY - BAR_HEIGHT);
             ui::set_padding(container, EDGE, EDGE);
             ui::set_flow(container, true, lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START);
+            lvgl::lv_obj_set_style_pad_row(container, WINDOW_GAP, 0);
             lvgl::lv_obj_set_style_bg_color(container, ui::color(colors.tertiary), 0);
             lvgl::lv_obj_set_style_bg_opa(container, ui::OPAQUE, 0);
 
@@ -440,41 +333,87 @@ impl Home {
 
             Self {
                 colors,
-                robot,
-                controller: controller_battery,
-                muted,
+                bar,
                 container,
                 guide: guide(container, colors),
                 loading,
                 window: None,
+                leaving: None,
+                slide: None,
                 popup: None,
                 actions: None,
-                animated_ms: 0,
-                blinked_ms: 0,
                 page,
             }
         }
     }
 
-    /// Shows the battery of the robot.
-    pub fn set_robot_battery(&mut self, level: u8, charge: Charge) {
-        self.robot.set(level, charge);
-    }
-
-    /// Shows the battery of the controller.
-    pub fn set_controller_battery(&mut self, level: Level) {
-        self.controller.set(level as u8, Charge::Unplugged);
-    }
-
-    /// Shows whether the robot keeps quiet.
-    pub fn set_muted(&mut self, muted: bool) {
-        // SAFETY: the picture lives as long as the page.
-        unsafe { ui::set_hidden(self.muted, !muted) };
-    }
-
-    /// Shows a window for what the robot does in place of the one on screen. The pictures
-    /// of the theme must be loaded.
+    /// Shows a window for what the robot does. It slides in from above, and the window
+    /// that was there fades below it. The pictures of the theme must be loaded.
     pub fn show(&mut self, pictures: &Pictures, content: &windows::Window, now_ms: u32) {
+        self.leaving = self.window.take().map(|window| (window, now_ms));
+        self.update(pictures, content, now_ms);
+
+        if let Some(window) = &self.window {
+            // SAFETY: the window was just made and lives in the container.
+            let height = unsafe {
+                lvgl::lv_obj_update_layout(self.container);
+                lvgl::lv_obj_get_height(window.object)
+            };
+
+            self.slide = Some((now_ms, height + WINDOW_GAP));
+        }
+
+        self.animate(now_ms);
+    }
+
+    /// Whether a window is fading; the next one waits for that.
+    #[must_use]
+    pub fn is_fading(&self) -> bool {
+        self.leaving.is_some()
+    }
+
+    /// Moves the window that slides in and dims the one that fades, as far as both are
+    /// at the time `now_ms`.
+    fn animate(&mut self, now_ms: u32) {
+        let mut offset = 0;
+
+        if let Some((since_ms, distance)) = self.slide {
+            let passed = now_ms.wrapping_sub(since_ms);
+
+            if passed >= SLIDE_MS {
+                self.slide = None;
+            } else {
+                let left = i32::try_from(SLIDE_MS - passed).unwrap_or(0);
+
+                offset = -distance * left / i32::try_from(SLIDE_MS).unwrap_or(1);
+            }
+        }
+
+        if let Some((_, since_ms)) = self.leaving
+            && now_ms.wrapping_sub(since_ms) >= FADE_MS
+        {
+            self.leaving = None;
+        }
+
+        // SAFETY: the windows live as long as this holds them.
+        unsafe {
+            if let Some(window) = &self.window {
+                lvgl::lv_obj_set_style_translate_y(window.object, offset, 0);
+            }
+
+            if let Some((window, since_ms)) = &self.leaving {
+                let left = FADE_MS - now_ms.wrapping_sub(*since_ms);
+                let opacity = u8::try_from(left * 255 / FADE_MS).unwrap_or(u8::MAX);
+
+                lvgl::lv_obj_set_style_translate_y(window.object, offset, 0);
+                lvgl::lv_obj_set_style_opa(window.object, opacity, 0);
+            }
+        }
+    }
+
+    /// Puts a window for what the robot does in the place of the one on screen, at once.
+    /// The pictures of the theme must be loaded.
+    pub fn update(&mut self, pictures: &Pictures, content: &windows::Window, now_ms: u32) {
         self.window = None;
 
         // SAFETY: the container lives as long as the page.
@@ -489,6 +428,8 @@ impl Home {
             }
 
             window.fit();
+            // On top of a window that fades.
+            lvgl::lv_obj_move_to_index(window.object, 0);
             self.window = Some(window);
         }
     }
@@ -513,9 +454,10 @@ impl Home {
         self.actions = None;
     }
 
-    /// Removes the window for what the robot does.
-    pub fn clear(&mut self) {
-        self.window = None;
+    /// Lets the window for what the robot does fade away.
+    pub fn clear(&mut self, now_ms: u32) {
+        self.slide = None;
+        self.leaving = self.window.take().map(|window| (window, now_ms));
     }
 
     /// Shows the pop-up of a held button, with a bar that fills in `fill_ms`.
@@ -580,19 +522,11 @@ impl Home {
     /// Lets time pass: the bar of the pop-up fills, batteries move, and the guide shows
     /// only while nothing else is on screen. `quiet` says that no window waits either.
     pub fn tick(&mut self, now_ms: u32, quiet: bool, loading: bool) {
-        if now_ms.wrapping_sub(self.animated_ms) >= CHARGE_FRAME_MS {
-            self.animated_ms = now_ms;
-            self.robot.animate();
-            self.controller.animate();
-        }
+        self.bar.tick(now_ms);
+        self.animate(now_ms);
 
-        if now_ms.wrapping_sub(self.blinked_ms) >= BLINK_MS {
-            self.blinked_ms = now_ms;
-            self.robot.blink();
-            self.controller.blink();
-        }
-
-        let free = quiet && self.window.is_none() && self.popup.is_none() && !loading;
+        let empty = self.window.is_none() && self.leaving.is_none();
+        let free = quiet && empty && self.popup.is_none() && !loading;
 
         // SAFETY: guide, text and pop-up live as long as the page.
         unsafe {

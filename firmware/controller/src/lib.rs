@@ -21,4 +21,5 @@ pub mod remote;
 pub mod screen;
 pub mod settings;
 pub mod store;
+pub mod top_bar;
 pub mod ui;

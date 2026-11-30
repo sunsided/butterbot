@@ -30,6 +30,7 @@ use butterbot_controller_firmware::remote::Remote;
 use butterbot_controller_firmware::screen::Screen;
 use butterbot_controller_firmware::settings::Settings as SettingsScreen;
 use butterbot_controller_firmware::store::Store;
+use butterbot_controller_firmware::top_bar::TopBar;
 use butterbot_controller_firmware::ui::{self, Page};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message};
 use esp_idf_svc::bt::BtDriver;
@@ -316,9 +317,34 @@ impl App {
         // The time does not matter: a pattern that runs is not started anew.
         self.lamps[BATTERY].set(pattern, 0);
 
-        if let Shown::Home(home) = &mut self.shown {
-            home.screen.set_controller_battery(level);
+        if let Some(bar) = self.bar() {
+            bar.set_controller_battery(level);
         }
+    }
+
+    /// The bar on top of the screen on the display, if that one has a bar.
+    fn bar(&mut self) -> Option<&mut TopBar> {
+        match &mut self.shown {
+            Shown::Home(at) => Some(&mut at.screen.bar),
+            Shown::Settings(at) => Some(&mut at.screen.bar),
+            Shown::Remote(at) => Some(&mut at.screen.bar),
+            Shown::Intro(_) | Shown::Pairing(_) | Shown::Nothing => None,
+        }
+    }
+
+    /// Shows in the bar what is known about the robot, or nothing while it is away.
+    fn dress(&mut self) {
+        let (battery, muted, connected) = (self.seen.battery, self.seen.muted, self.connected);
+        let Some(bar) = self.bar() else {
+            return;
+        };
+
+        if let Some((level, charge)) = battery {
+            bar.set_robot_battery(level, charge);
+        }
+
+        bar.set_muted(muted);
+        bar.set_robot_visible(connected);
     }
 
     /// Shows on the lights that the controller looks for the robot.
@@ -372,21 +398,15 @@ impl App {
         self.shown = Shown::Nothing;
         self.pictures.load(theme.archive())?;
 
-        let mut screen = Home::open(&self.screen, theme.colors(), self.level);
-
-        if let Some((level, charge)) = self.seen.battery {
-            screen.set_robot_battery(level, charge);
-        }
-
-        screen.set_muted(self.seen.muted);
         self.shown = Shown::Home(Box::new(AtHome {
-            screen,
+            screen: Home::open(&self.screen, theme.colors(), self.level),
             stage: Stage::new(),
             buttons: Buttons::new(),
             menu: None,
             last_action: 0,
             wants_settings: false,
         }));
+        self.dress();
 
         Ok(())
     }
@@ -399,10 +419,11 @@ impl App {
         self.shown = Shown::Nothing;
         self.pictures.load(theme.archive())?;
         self.shown = Shown::Settings(Box::new(AtSettings {
-            screen: SettingsScreen::open(&self.screen, theme.colors(), &editor),
+            screen: SettingsScreen::open(&self.screen, theme.colors(), &editor, self.level),
             editor,
             keys,
         }));
+        self.dress();
 
         Ok(())
     }
@@ -419,12 +440,13 @@ impl App {
         // As the C++ firmware: the robot stands until the joystick says otherwise.
         tell(&self.link, &Command::Drive(sent));
         self.shown = Shown::Remote(Box::new(AtRemote {
-            screen: Remote::open(&self.screen),
+            screen: Remote::open(&self.screen, self.settings.theme.colors(), self.level),
             feed,
             sent,
             sent_ms: 0,
             leaving: false,
         }));
+        self.dress();
     }
 
     /// Takes the robot joining or leaving the Wi-Fi network: remote control starts when
@@ -450,6 +472,8 @@ impl App {
         position: Drive,
         now_ms: u32,
     ) -> bool {
+        at.screen.bar.tick(now_ms);
+
         if let Some(feed) = &at.feed {
             at.screen.show(|pixels| feed.fetch(pixels));
         }
@@ -508,6 +532,8 @@ impl App {
                 if !matches!(self.shown, Shown::Settings(_)) {
                     self.open_home()?;
                 }
+
+                self.dress();
             }
             Report::Status(status) => {
                 log::info!("link: {status:?}");
@@ -518,6 +544,8 @@ impl App {
                 if matches!(self.shown, Shown::Home(_) | Shown::Remote(_)) {
                     self.open_pairing()?;
                 }
+
+                self.dress();
 
                 // The controller looks until it has the robot.
                 self.link.connect()?;
@@ -549,6 +577,8 @@ impl App {
             }
             _ => {}
         }
+
+        self.dress();
 
         if let Shown::Home(home) = &mut self.shown {
             self.lamps[BIG_GREEN].set(Pattern::data(message.payload.len()), now_ms);
@@ -598,6 +628,7 @@ impl App {
             Shown::Settings(_) if clicked => self.leave_settings()?,
             Shown::Settings(at) => {
                 at.screen.tick(now_ms);
+                at.screen.bar.tick(now_ms);
 
                 let pressed = at.keys.read(position, now_ms);
 
@@ -665,14 +696,8 @@ impl AtHome {
             message.payload.len()
         );
 
-        match (message.action, message.payload.as_slice()) {
-            (Action::Idle(Idle::BatteryLevel), &[level, number]) => {
-                self.screen.set_robot_battery(level, charge(number));
-            }
-            // The C++ firmware never notes this, so its picture never shows.
-            (Action::Idle(Idle::ShutUp), &[muted, ..]) => self.screen.set_muted(muted != 0),
-            (Action::Idle(Idle::None), _) => self.buttons.listening_over(),
-            _ => {}
+        if message.action == Action::Idle(Idle::None) {
+            self.buttons.listening_over();
         }
 
         let change = self.stage.report(message, now_ms);
@@ -697,12 +722,12 @@ impl AtHome {
             // The same window with new content; it is not a new one for the stage.
             Some(Change::Update(message)) if follows_updates(message.action) => {
                 if let Some(content) = describe(&message, 0) {
-                    self.screen.show(pictures, &content, now_ms);
+                    self.screen.update(pictures, &content, now_ms);
                 }
             }
             Some(Change::Clear) => {
                 self.buttons.listening_over();
-                self.screen.clear();
+                self.screen.clear(now_ms);
             }
             Some(Change::Update(_)) | None => {}
         }
@@ -717,9 +742,12 @@ impl AtHome {
         position: Drive,
         now_ms: u32,
     ) -> Vec<Effect> {
-        let change = self.stage.tick(now_ms);
+        // The next window waits until the one that goes has faded.
+        if !self.screen.is_fading() {
+            let change = self.stage.tick(now_ms);
 
-        self.apply(pictures, change, now_ms);
+            self.apply(pictures, change, now_ms);
+        }
 
         // The C++ firmware never clears its note that the robot is idle, so remote control
         // may always be asked for.

@@ -1,11 +1,12 @@
 //! The screen of remote control: the picture of the camera of the robot, over the whole
 //! display. `RCScreen` of the C++ firmware.
-//!
-//! Not ported: the bar with the batteries on top of the picture.
 
 use crate::feed::{PICTURE_LEN, SIDE};
 use crate::screen::Screen;
+use crate::top_bar::TopBar;
 use crate::ui::Page;
+use butterbot_behaviour::battery::Level;
+use butterbot_controller::settings::Colors;
 use esp_idf_svc::sys::lvgl;
 
 /// The screen of remote control.
@@ -13,6 +14,8 @@ pub struct Remote {
     /// What the screen is drawn on. Dropped first: it takes the image with it, before
     /// what the image shows goes.
     _page: Page,
+    /// The bar on top, over the picture.
+    pub bar: TopBar,
     /// Shows the picture.
     image: *mut lvgl::lv_obj_t,
     /// The picture on screen: [`PICTURE_LEN`] bytes, black until the first one arrives.
@@ -23,9 +26,10 @@ pub struct Remote {
 }
 
 impl Remote {
-    /// Builds the screen, black until the first picture.
+    /// Builds the screen, black until the first picture. The pictures of the theme must
+    /// be loaded, for the bar.
     #[must_use]
-    pub fn open(screen: &Screen) -> Self {
+    pub fn open(screen: &Screen, colors: Colors, controller: Level) -> Self {
         let page = Page::new(screen, [0, 0, 0]);
         let pixels = vec![0; PICTURE_LEN];
         let mut description = Box::new(lvgl::lv_image_dsc_t {
@@ -52,8 +56,11 @@ impl Remote {
             lvgl::lv_image_set_src(image, (&raw const *description).cast());
             image
         };
+        // SAFETY: as above. Made after the image, so it is drawn over it.
+        let bar = unsafe { TopBar::new(page.object(), colors, controller) };
 
         Self {
+            bar,
             _page: page,
             image,
             pixels,
