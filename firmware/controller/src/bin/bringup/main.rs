@@ -12,8 +12,9 @@
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::Level;
+use butterbot_controller::buttons::Button;
 use butterbot_controller::joystick::SAMPLE_MS;
-use butterbot_controller_firmware::board::{Board, Button};
+use butterbot_controller_firmware::board::Board;
 use butterbot_controller_firmware::lights::{Light, Lights};
 use butterbot_controller_firmware::power;
 use butterbot_controller_firmware::screen::Screen;

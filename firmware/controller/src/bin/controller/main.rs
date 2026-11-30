@@ -1,10 +1,13 @@
 //! The firmware of the controller. So far: the intro, then the moving picture of pairing
 //! while the controller looks for the robot. The big green light is on while the link is
-//! ready, and the messages of the robot go to the log.
+//! ready, and the messages of the robot go to the log. The buttons work as on the home
+//! screen of the C++ firmware, without its pop-ups: poke, shut up, a short summon press to
+//! make the robot listen and a long one to make it come.
 //!
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::Level;
+use butterbot_controller::buttons::{Button, Context, Debounce, Effect, Home};
 use butterbot_controller::link::Status;
 use butterbot_controller_firmware::board::Board;
 use butterbot_controller_firmware::lights::Light;
@@ -12,6 +15,7 @@ use butterbot_controller_firmware::link::{Link, Report};
 use butterbot_controller_firmware::movie::Movie;
 use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
+use butterbot_protocol::{Action, Idle};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -22,9 +26,14 @@ use esp_idf_svc::sys::{self, lvgl};
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::mpsc;
+use std::time::Instant;
 
 /// Time between two readings of the battery, in ms.
 const BATTERY_EVERY_MS: u32 = 200;
+
+/// Longest time between two looks at the buttons, in ms: their contacts have to hold for
+/// 5 ms to count.
+const BUTTONS_EVERY_MS: u32 = 5;
 
 /// How far the moving picture of pairing sits above the top of the screen, in pixels.
 const PAIRING_LIFT: i32 = 8;
@@ -37,6 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         mut lights,
         mut screen,
         mut battery,
+        buttons,
         modem,
         ..
     } = Board::start(Peripherals::take()?)?;
@@ -63,9 +73,39 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut movie = unsafe { Movie::start(&pictures, active, "/intro", false) };
     let mut pairing = false;
     let mut since_battery_ms = 0;
+    let started = Instant::now();
+    let mut contacts = [Debounce::default(); 5];
+    let mut home = Home::new();
+    // The C++ firmware never clears its note that the robot is idle, so remote control may
+    // always be asked for. No windows yet.
+    let context = Context {
+        window: false,
+        robot_idle: true,
+    };
 
     loop {
-        let wait_ms = screen.update();
+        let wait_ms = screen.update().min(BUTTONS_EVERY_MS);
+        // Wraps after 49 days, which the rules for the buttons expect.
+        #[expect(clippy::cast_possible_truncation, reason = "see the comment above")]
+        let now_ms = started.elapsed().as_millis() as u32;
+        let mut effects = home.tick(now_ms);
+
+        for ((pin, contact), button) in buttons.iter().zip(&mut contacts).zip(Button::ALL) {
+            if let Some(edge) = contact.read(pin.is_low(), now_ms) {
+                effects.extend(home.on(button, edge, now_ms, context));
+            }
+        }
+
+        for effect in effects {
+            match effect {
+                Effect::Send(command) => {
+                    log::info!("sending {command:?}");
+                    link.send(&command)?;
+                }
+                // The pop-ups, the list of actions and remote control come later.
+                other => log::info!("not ported yet: {other:?}"),
+            }
+        }
 
         FreeRtos::delay_ms(wait_ms);
         since_battery_ms += wait_ms;
@@ -95,7 +135,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                         link.connect()?;
                     }
                 }
-                Report::Message(message) => log::info!("robot: {message:?}"),
+                Report::Message(message) => {
+                    log::info!("robot: {message:?}");
+
+                    if message.action == Action::Idle(Idle::None) {
+                        home.listening_over();
+                    }
+                }
             }
         }
 

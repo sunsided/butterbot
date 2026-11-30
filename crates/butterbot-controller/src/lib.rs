@@ -11,6 +11,7 @@
 
 pub mod actions;
 pub mod assets;
+pub mod buttons;
 pub mod joystick;
 pub mod link;
 pub mod settings;

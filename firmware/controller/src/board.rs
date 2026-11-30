@@ -18,32 +18,6 @@ use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::sys::EspError;
 
-/// A button of the controller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    /// Hands the robot over to the joystick.
-    ManualOverride,
-    /// Pokes the robot.
-    Poke,
-    /// Makes the robot stop or resume talking.
-    ShutUp,
-    /// Makes the robot listen, or come.
-    Summon,
-    /// The press of the joystick.
-    Joystick,
-}
-
-impl Button {
-    /// All buttons, in the order of [`Board::buttons`].
-    pub const ALL: [Self; 5] = [
-        Self::ManualOverride,
-        Self::Poke,
-        Self::ShutUp,
-        Self::Summon,
-        Self::Joystick,
-    ];
-}
-
 /// A reading in mV, or of an ADC without unit.
 type Reader<T> = Box<dyn FnMut() -> Result<T, EspError>>;
 
@@ -112,7 +86,8 @@ pub struct Board {
     pub battery: Battery,
     /// The joystick.
     pub stick: Stick,
-    /// The buttons, in the order of [`Button::ALL`]. A pressed button reads low.
+    /// The buttons, in the order of
+    /// [`butterbot_controller::buttons::Button::ALL`]. A pressed button reads low.
     pub buttons: [PinDriver<'static, Input>; 5],
     /// The radio, for Bluetooth and Wi-Fi.
     pub modem: Modem<'static>,
