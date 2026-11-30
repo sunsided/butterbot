@@ -14,6 +14,7 @@ pub mod assets;
 pub mod buttons;
 pub mod joystick;
 pub mod keys;
+pub mod lamps;
 pub mod link;
 pub mod settings;
 pub mod stage;

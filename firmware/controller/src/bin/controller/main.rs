@@ -3,8 +3,7 @@
 //!
 //! With a long press of its button the controller drives the robot and shows the
 //! pictures of its camera, which arrive over a Wi-Fi network of the controller.
-//!
-//! Not ported yet: the patterns of the lights.
+
 //!
 //! As the C++ firmware, it switches the controller off when the battery is empty, and
 //! after the time without a button that the settings name.
@@ -13,6 +12,7 @@ use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::actions::{Choice, Menu};
 use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
 use butterbot_controller::keys::Keys;
+use butterbot_controller::lamps::{self, Lamp, Pattern};
 use butterbot_controller::link::Status;
 use butterbot_controller::settings::{Edit, Editor, Row, Settings, Theme};
 use butterbot_controller::stage::{Change, Stage};
@@ -51,6 +51,15 @@ const BATTERY_EVERY_MS: u32 = 200;
 /// Longest time between two looks at the buttons, in ms: their contacts have to hold for
 /// 5 ms to count.
 const BUTTONS_EVERY_MS: u32 = 5;
+
+/// Where the Wi-Fi light is among the lights with a pattern.
+const WIFI: usize = 0;
+
+/// Where the big green light is among the lights with a pattern.
+const BIG_GREEN: usize = 1;
+
+/// Where the battery light is among the lights with a pattern.
+const BATTERY: usize = 2;
 
 /// The robot gets a new position of the joystick at most this often during remote control,
 /// in ms.
@@ -166,6 +175,10 @@ struct App {
     active_ms: u32,
     /// The Wi-Fi network for the pictures of the camera.
     access_point: AccessPoint,
+    /// What the Wi-Fi light, the big green light and the battery light do.
+    lamps: [Lamp; 3],
+    /// Whether each of them is on right now.
+    lit: [bool; 3],
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -221,7 +234,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         level: battery.level(),
         active_ms: 0,
         access_point,
+        lamps: [Lamp::default(); 3],
+        lit: [false; 3],
     };
+
+    app.battery(app.level);
 
     loop {
         let wait_ms = app.screen.update().min(BUTTONS_EVERY_MS);
@@ -289,9 +306,54 @@ impl App {
             power::shutdown(&mut self.lights);
         }
 
+        let low = matches!(level, Level::Critical | Level::VeryLow);
+        let pattern = if low {
+            Pattern::BATTERY_LOW
+        } else {
+            Pattern::Off
+        };
+
+        // The time does not matter: a pattern that runs is not started anew.
+        self.lamps[BATTERY].set(pattern, 0);
+
         if let Shown::Home(home) = &mut self.shown {
             home.screen.set_controller_battery(level);
         }
+    }
+
+    /// Shows on the lights that the controller looks for the robot.
+    fn search(&mut self, now_ms: u32) {
+        self.lamps[WIFI].set(Pattern::SEARCHING, now_ms);
+        self.lamps[BIG_GREEN].set(Pattern::Triple, now_ms);
+    }
+
+    /// Switches the lights as their patterns say at the time `now_ms`.
+    fn light(&mut self, now_ms: u32) -> Result<(), sys::EspError> {
+        let lights = [
+            (Light::Wifi, lamps::DIM),
+            (Light::BigGreen, lamps::GREEN),
+            (Light::BatteryLow, lamps::DIM),
+        ];
+
+        for (index, (light, brightness)) in lights.into_iter().enumerate() {
+            let on = self.lamps[index].is_on(now_ms);
+
+            if on == self.lit[index] {
+                continue;
+            }
+
+            self.lit[index] = on;
+
+            // Two calls: a number picked by a condition here breaks the compiler for
+            // this chip ("Cannot select ... PCREL_WRAPPER").
+            if on {
+                self.lights.set(light, brightness)?;
+            } else {
+                self.lights.set(light, 0.0)?;
+            }
+        }
+
+        Ok(())
     }
 
     /// Shows the pairing screen.
@@ -438,7 +500,8 @@ impl App {
             Report::Status(Status::Ready) => {
                 log::info!("link: ready");
                 self.connected = true;
-                connection_lights(&mut self.lights, true)?;
+                self.lamps[WIFI].set(Pattern::On, now_ms);
+                self.lamps[BIG_GREEN].set(Pattern::Off, now_ms);
                 // As the C++ firmware: the robot takes the settings the controller has.
                 self.link.send(&Command::Settings(self.settings.robot()))?;
 
@@ -450,7 +513,7 @@ impl App {
                 log::info!("link: {status:?}");
                 self.connected = false;
                 self.seen = Seen::default();
-                connection_lights(&mut self.lights, false)?;
+                self.search(now_ms);
 
                 if matches!(self.shown, Shown::Home(_) | Shown::Remote(_)) {
                     self.open_pairing()?;
@@ -488,6 +551,7 @@ impl App {
         }
 
         if let Shown::Home(home) = &mut self.shown {
+            self.lamps[BIG_GREEN].set(Pattern::data(message.payload.len()), now_ms);
             home.hear(&self.pictures, message, now_ms);
         }
 
@@ -503,6 +567,8 @@ impl App {
         now_ms: u32,
     ) -> Result<(), Box<dyn Error>> {
         let clicked = edges.contains(&(Button::Joystick, Edge::Release));
+
+        self.light(now_ms)?;
         // On the settings screen the time counts as it is being set there.
         let timeout = match &self.shown {
             Shown::Settings(at) => at.editor.settings().timeout,
@@ -522,6 +588,7 @@ impl App {
         match &mut self.shown {
             // The intro ends by itself.
             Shown::Intro(intro) if intro.movie.as_ref().is_none_or(Movie::is_done) => {
+                self.search(now_ms);
                 self.open_pairing()?;
                 self.link.connect()?;
             }
@@ -716,17 +783,6 @@ impl AtHome {
         }
 
         self.screen.close_actions();
-    }
-}
-
-/// Shows on the lights whether the robot is connected.
-fn connection_lights(lights: &mut Lights, connected: bool) -> Result<(), sys::EspError> {
-    // Two calls: a number picked by a condition here breaks the compiler for this chip
-    // ("Cannot select ... PCREL_WRAPPER").
-    if connected {
-        lights.set(Light::Wifi, 1.0)
-    } else {
-        lights.set(Light::Wifi, 0.0)
     }
 }
 
