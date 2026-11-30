@@ -12,8 +12,9 @@
 /// Brightness of the small lights when on, from 0 to 1.
 pub const DIM: f32 = 0.1;
 
-/// Brightness of the big green light when on, from 0 to 1.
-pub const GREEN: f32 = 0.25;
+/// Brightness of the big green light when on, from 0 to 1. The C++ firmware uses a
+/// quarter, which is hard to see in blinks of a twentieth of a second.
+pub const GREEN: f32 = 1.0;
 
 /// Every how long the big green light blinks three times while the controller looks for
 /// the robot, in ms.
