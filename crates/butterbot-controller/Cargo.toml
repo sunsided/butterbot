@@ -1,0 +1,16 @@
+[package]
+name = "butterbot-controller"
+description = "What the controller of the CircuitMess ButterBot does and when, without its hardware"
+publish = false
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+butterbot-protocol = { path = "../butterbot-protocol" }

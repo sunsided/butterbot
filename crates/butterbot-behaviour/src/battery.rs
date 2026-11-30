@@ -1,25 +1,46 @@
 //! The battery: how full it is, worked out from the voltage at the ADC as `Battery` of
 //! the C++ firmware does, and what the robot says and tells the controller about it.
+//!
+//! The controller measures its own battery the same way with other numbers, see
+//! [`Gauge::controller`].
 
 use butterbot_phrases::Phrase;
 
 /// Ratio of the voltage divider in front of the ADC.
 const DIVIDER: f32 = 4.0;
 
-/// Correction of a reading before calibration, in mV.
-const DEFAULT_OFFSET_MV: f32 = 50.0;
-
 /// What the 2.5 V reference reads on a perfect board, in mV.
 const REFERENCE_MV: f32 = 2_500.0;
 
-/// The reading at which the battery counts as empty, in mV.
-const EMPTY_MV: f32 = 3_550.0;
+/// The numbers in which the battery circuits of the robot and of the controller differ.
+#[derive(Debug, Clone, Copy)]
+struct Circuit {
+    /// Correction of a reading before calibration, in mV.
+    offset_mv: f32,
+    /// The voltage at which the battery counts as empty, in mV.
+    empty_mv: f32,
+    /// The voltage at which the battery counts as full, in mV.
+    full_mv: f32,
+    /// How much a new reading counts against the ones before.
+    smoothing: f32,
+}
 
-/// The reading at which the battery counts as full, in mV.
-const FULL_MV: f32 = 4_100.0;
+/// The battery circuit of the robot.
+const ROBOT: Circuit = Circuit {
+    offset_mv: 50.0,
+    empty_mv: 3_550.0,
+    full_mv: 4_100.0,
+    smoothing: 0.2,
+};
 
-/// How much a new reading counts against the ones before.
-const SMOOTHING: f32 = 0.2;
+/// The battery circuit of the controller. Its correction makes up for the voltage drop
+/// that the backlight and the lights cause.
+const CONTROLLER: Circuit = Circuit {
+    offset_mv: 80.0,
+    empty_mv: 3_600.0,
+    full_mv: 4_300.0,
+    smoothing: 0.1,
+};
 
 /// The charge in percent at which each level begins, and the end of the last one.
 const LIMITS: [i32; 8] = [0, 4, 15, 30, 50, 70, 90, 100];
@@ -70,6 +91,8 @@ impl Level {
 /// Turns ADC readings into the charge of the battery.
 #[derive(Debug, Clone)]
 pub struct Gauge {
+    /// The numbers of the battery circuit.
+    circuit: Circuit,
     /// Correction added to every reading, in mV.
     offset_mv: f32,
     /// The smoothed ADC reading, in mV; `None` before the first reading.
@@ -85,11 +108,25 @@ impl Default for Gauge {
 }
 
 impl Gauge {
-    /// A gauge without readings, with the correction of an uncalibrated board.
+    /// A gauge for the battery of the robot, without readings and with the correction of
+    /// an uncalibrated board.
     #[must_use]
     pub fn new() -> Self {
+        Self::of(ROBOT)
+    }
+
+    /// A gauge for the battery of the controller, without readings and with the correction
+    /// of an uncalibrated board.
+    #[must_use]
+    pub fn controller() -> Self {
+        Self::of(CONTROLLER)
+    }
+
+    /// A gauge for a battery circuit.
+    fn of(circuit: Circuit) -> Self {
         Self {
-            offset_mv: DEFAULT_OFFSET_MV,
+            circuit,
+            offset_mv: circuit.offset_mv,
             smoothed_mv: None,
             level: 0,
         }
@@ -104,12 +141,18 @@ impl Gauge {
     /// forgets the ones before; it is for a battery whose voltage just jumped, as when
     /// the charger is plugged in or pulled.
     pub fn read(&mut self, reading_mv: f32, fresh: bool) -> f32 {
+        let Circuit {
+            empty_mv,
+            full_mv,
+            smoothing,
+            ..
+        } = self.circuit;
         let smoothed = match self.smoothed_mv {
-            Some(before) if !fresh => SMOOTHING * reading_mv + (1.0 - SMOOTHING) * before,
+            Some(before) if !fresh => smoothing * reading_mv + (1.0 - smoothing) * before,
             _ => reading_mv,
         };
-        let battery_mv = (smoothed * DIVIDER + self.offset_mv).clamp(EMPTY_MV, FULL_MV);
-        let percent = (battery_mv - EMPTY_MV) / (FULL_MV - EMPTY_MV) * 100.0;
+        let battery_mv = (smoothed * DIVIDER + self.offset_mv).clamp(empty_mv, full_mv);
+        let percent = (battery_mv - empty_mv) / (full_mv - empty_mv) * 100.0;
 
         self.smoothed_mv = Some(smoothed);
 

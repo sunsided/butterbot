@@ -83,3 +83,14 @@ fn the_controller_is_told_why_the_robot_goes() {
     assert_eq!(ShutdownReason::Command.message(3), [3, 0]);
     assert_eq!(ShutdownReason::Battery.message(1), [1, 1]);
 }
+
+#[test]
+fn the_controller_measures_with_its_own_numbers() {
+    let mut gauge = Gauge::controller();
+
+    // 3950 mV at the battery is the middle between 3600 and 4300 mV; 80 mV are added.
+    assert!((gauge.read((3_950.0 - 80.0) / 4.0, true) - 50.0).abs() < 0.01);
+    assert_eq!(gauge.level(), Level::Mid);
+    // A tenth of the way to the new reading.
+    assert!((gauge.read((4_300.0 - 80.0) / 4.0, false) - 55.0).abs() < 0.01);
+}
