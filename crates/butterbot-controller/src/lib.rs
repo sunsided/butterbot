@@ -13,3 +13,4 @@ pub mod actions;
 pub mod assets;
 pub mod joystick;
 pub mod settings;
+pub mod stage;
