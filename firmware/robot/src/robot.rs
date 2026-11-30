@@ -1246,8 +1246,14 @@ impl Robot {
     fn drive_stopped(&mut self) -> bool {
         let trusted = self.trusts_bottom_sensor();
         let handled = trusted && self.motions.try_recv().is_ok();
+        let surroundings = self.ground.surroundings();
+        let stopped = handled || surroundings.blocked(trusted);
 
-        handled || self.ground.surroundings().blocked(trusted)
+        if stopped {
+            log::info!("stop driving: {surroundings:?}, moved by hand: {handled}");
+        }
+
+        stopped
     }
 
     /// Looks for a person: turns on the spot in steps and looks for a face after each,
