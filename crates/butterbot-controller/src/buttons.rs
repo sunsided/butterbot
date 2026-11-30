@@ -125,6 +125,9 @@ pub enum Effect {
     OpenActions,
     /// Remove the list of actions.
     CloseActions,
+    /// Do what is in focus in the list of actions. The list stays until
+    /// [`Home::actions_closed`] says that it went.
+    ChooseAction,
 }
 
 /// What the buttons need to know about the screen.
@@ -207,9 +210,12 @@ impl Home {
             return effects;
         }
 
-        // The list takes the joystick itself; any other press closes it and does no more.
+        // The list moves with the joystick and takes what is in focus when its button is
+        // let go; any other press closes the list and does no more.
         if self.actions {
-            if button != Button::Joystick && edge == Edge::Press {
+            if button == Button::Joystick && edge == Edge::Release {
+                effects.push(Effect::ChooseAction);
+            } else if button != Button::Joystick && edge == Edge::Press {
                 self.actions = false;
                 self.dismissing = Some(button);
                 effects.push(Effect::CloseActions);

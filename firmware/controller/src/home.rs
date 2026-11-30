@@ -6,6 +6,7 @@
 //! of a window that goes. The C++ firmware gives each window its own spacing and text
 //! width; here all windows share one layout.
 
+use crate::actions::List;
 use crate::movie::Movie;
 use crate::pictures::Pictures;
 use crate::screen::Screen;
@@ -320,6 +321,8 @@ pub struct Home {
     window: Option<Window>,
     /// The pop-up of a held button.
     popup: Option<Window>,
+    /// The list of actions, over everything but the bar.
+    actions: Option<List>,
     /// When the charging batteries last changed their picture, in ms.
     animated_ms: u32,
     /// When the nearly empty batteries last blinked, in ms.
@@ -379,6 +382,7 @@ impl Home {
                 loading,
                 window: None,
                 popup: None,
+                actions: None,
                 animated_ms: 0,
                 blinked_ms: 0,
                 page,
@@ -434,6 +438,26 @@ impl Home {
             window.fit();
             self.window = Some(window);
         }
+    }
+
+    /// Shows the list of actions with this entry in focus. The pictures of the theme must
+    /// be loaded.
+    pub fn open_actions(&mut self, focus: usize) {
+        self.actions = None;
+        // SAFETY: the page is alive, and outlives the list: it is dropped last.
+        self.actions = Some(unsafe { List::open(self.page.object(), self.colors, focus) });
+    }
+
+    /// Moves the focus in the list of actions.
+    pub fn focus_action(&mut self, index: usize) {
+        if let Some(actions) = &mut self.actions {
+            actions.focus(index);
+        }
+    }
+
+    /// Removes the list of actions.
+    pub fn close_actions(&mut self) {
+        self.actions = None;
     }
 
     /// Removes the window for what the robot does.

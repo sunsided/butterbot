@@ -167,3 +167,26 @@ fn the_joystick_opens_the_list_and_another_button_closes_it() {
         [Effect::Send(Command::ShutUp)]
     );
 }
+
+#[test]
+fn a_click_in_the_list_chooses() {
+    let mut home = Home::new();
+
+    home.on(Button::Joystick, Edge::Press, 0, QUIET);
+    home.on(Button::Joystick, Edge::Release, 100, QUIET);
+
+    // The release that opened the list chose nothing; the next click does.
+    assert_eq!(home.on(Button::Joystick, Edge::Press, 200, QUIET), []);
+    assert_eq!(
+        home.on(Button::Joystick, Edge::Release, 300, QUIET),
+        [Effect::ChooseAction]
+    );
+
+    // Once the list went, the joystick opens it again.
+    home.actions_closed();
+    home.on(Button::Joystick, Edge::Press, 400, QUIET);
+    assert_eq!(
+        home.on(Button::Joystick, Edge::Release, 500, QUIET),
+        [Effect::OpenActions]
+    );
+}

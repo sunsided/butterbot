@@ -4,6 +4,7 @@
 //! Ported from the controller firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess`
 //! d.o.o.); the notice is in `LICENSE-CircuitMess.md` at the root of the repository.
 
+pub mod actions;
 pub mod battery;
 pub mod board;
 pub mod config;

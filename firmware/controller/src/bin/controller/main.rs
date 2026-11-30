@@ -7,6 +7,7 @@
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::{Charge, Level};
+use butterbot_controller::actions::{Choice, Menu};
 use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
 use butterbot_controller::link::Status;
 use butterbot_controller::settings::Theme;
@@ -21,7 +22,7 @@ use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
 use butterbot_controller_firmware::screen::Screen;
 use butterbot_controller_firmware::ui::{self, Page};
-use butterbot_protocol::{Action, Idle, Message};
+use butterbot_protocol::{Action, Drive, Idle, Message};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -79,6 +80,10 @@ struct AtHome {
     stage: Stage,
     /// What the buttons do.
     buttons: Buttons,
+    /// Where the focus is in the list of actions, while the list is on screen.
+    menu: Option<Menu>,
+    /// The entry the list of actions had in focus when it last went.
+    last_action: usize,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -89,6 +94,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         mut lights,
         mut screen,
         mut battery,
+        mut stick,
         buttons,
         modem,
         ..
@@ -122,6 +128,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some((button, contact.read(pin.is_low(), now_ms)?))
             })
             .collect();
+
+        // Read all the time: the joystick is smoothed over its readings.
+        let position = stick.read()?;
 
         FreeRtos::delay_ms(wait_ms);
         since_battery_ms += wait_ms;
@@ -159,6 +168,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                         screen: Home::open(&screen, theme.colors(), battery.level()),
                         stage: Stage::new(),
                         buttons: Buttons::new(),
+                        menu: None,
+                        last_action: 0,
                     }));
                 }
                 (Report::Status(status), current) => {
@@ -182,7 +193,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         if let Shown::Home(home) = &mut shown {
-            for effect in home.act(&pictures, &edges, now_ms) {
+            for effect in home.act(&pictures, &edges, position, now_ms) {
                 match effect {
                     Effect::Send(command) => {
                         log::info!("sending {command:?}");
@@ -249,7 +260,13 @@ impl AtHome {
 
     /// Lets time pass and takes the presses and releases of the buttons. Returns what is
     /// left to do outside the screen.
-    fn act(&mut self, pictures: &Pictures, edges: &[(Button, Edge)], now_ms: u32) -> Vec<Effect> {
+    fn act(
+        &mut self,
+        pictures: &Pictures,
+        edges: &[(Button, Edge)],
+        position: Drive,
+        now_ms: u32,
+    ) -> Vec<Effect> {
         let change = self.stage.tick(now_ms);
 
         self.apply(pictures, change, now_ms);
@@ -266,28 +283,56 @@ impl AtHome {
             effects.extend(self.buttons.on(button, edge, now_ms, context));
         }
 
-        effects.retain(|&effect| match effect {
-            Effect::Hold { title, fill_ms } => {
-                self.screen.hold(title, fill_ms, now_ms);
-                false
+        if let Some(index) = self
+            .menu
+            .as_mut()
+            .and_then(|menu| menu.steer(position, now_ms))
+        {
+            self.screen.focus_action(index);
+        }
+
+        let mut rest = Vec::new();
+
+        for effect in effects {
+            match effect {
+                Effect::Hold { title, fill_ms } => self.screen.hold(title, fill_ms, now_ms),
+                Effect::Hint(text) => self.screen.hint(text),
+                Effect::ClearPopup => self.screen.clear_popup(),
+                Effect::OpenActions => {
+                    self.menu = Some(Menu::new(self.last_action));
+                    self.screen.open_actions(self.last_action);
+                }
+                Effect::CloseActions => self.close_actions(),
+                Effect::ChooseAction => {
+                    match self.menu.as_ref().map(Menu::choice) {
+                        Some(Choice::Entry(entry)) => rest.push(Effect::Send(entry.command())),
+                        Some(Choice::Settings) => log::info!("not ported yet: settings"),
+                        None => {}
+                    }
+
+                    self.close_actions();
+                    self.buttons.actions_closed();
+                }
+                other => rest.push(other),
             }
-            Effect::Hint(text) => {
-                self.screen.hint(text);
-                false
-            }
-            Effect::ClearPopup => {
-                self.screen.clear_popup();
-                false
-            }
-            _ => true,
-        });
+        }
+
         self.screen.tick(
             now_ms,
             !self.stage.is_busy() && !self.buttons.covers_screen(),
             self.buttons.awaits_remote(),
         );
 
-        effects
+        rest
+    }
+
+    /// Removes the list of actions and remembers where it was.
+    fn close_actions(&mut self) {
+        if let Some(menu) = self.menu.take() {
+            self.last_action = menu.index();
+        }
+
+        self.screen.close_actions();
     }
 }
 
