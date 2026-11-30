@@ -13,7 +13,7 @@ pub const KEY: &str = "Settings";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum Theme {
-    /// Yellow, the theme of a new controller.
+    /// Green on black, the theme of a new controller.
     #[default]
     Main = 0,
     /// Rose.
@@ -24,9 +24,48 @@ pub enum Theme {
     Blue = 3,
 }
 
+/// The three colours of a theme, each as red, green and blue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    /// Text and lines.
+    pub primary: [u8; 3],
+    /// Accents.
+    pub secondary: [u8; 3],
+    /// The background.
+    pub tertiary: [u8; 3],
+}
+
 impl Theme {
     /// All themes, in the order of the settings screen.
     pub const ALL: [Self; 4] = [Self::Main, Self::Rose, Self::Red, Self::Blue];
+
+    /// The colours of the theme.
+    #[must_use]
+    pub fn colors(self) -> Colors {
+        let (primary, secondary, tertiary) = match self {
+            Self::Main => ([160, 250, 0], [0, 180, 0], [0, 0, 0]),
+            Self::Rose => ([233, 0, 129], [92, 0, 215], [0, 0, 0]),
+            Self::Red => ([225, 56, 0], [255, 174, 0], [42, 22, 0]),
+            Self::Blue => ([3, 0, 163], [255, 174, 0], [255, 255, 255]),
+        };
+
+        Colors {
+            primary,
+            secondary,
+            tertiary,
+        }
+    }
+
+    /// The file with the pictures of the theme, in the file system of the controller.
+    #[must_use]
+    pub fn archive(self) -> &'static str {
+        match self {
+            Self::Main => "t_1.sz.hs",
+            Self::Rose => "t_2.sz.hs",
+            Self::Red => "t_3.sz.hs",
+            Self::Blue => "t_4.sz.hs",
+        }
+    }
 
     /// The theme with a stored number.
     fn stored(number: u8) -> Option<Self> {

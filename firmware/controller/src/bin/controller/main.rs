@@ -9,12 +9,14 @@
 use butterbot_behaviour::battery::Level;
 use butterbot_controller::buttons::{Button, Context, Debounce, Effect, Home};
 use butterbot_controller::link::Status;
+use butterbot_controller::settings::Theme;
 use butterbot_controller_firmware::board::Board;
 use butterbot_controller_firmware::lights::Light;
 use butterbot_controller_firmware::link::{Link, Report};
 use butterbot_controller_firmware::movie::Movie;
 use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
+use butterbot_controller_firmware::ui;
 use butterbot_protocol::{Action, Idle};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::fs::spiffs::Spiffs;
@@ -22,7 +24,7 @@ use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::io::vfs::MountedSpiffs;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
-use esp_idf_svc::sys::{self, lvgl};
+use esp_idf_svc::sys::{self, fonts, lvgl};
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -34,6 +36,9 @@ const BATTERY_EVERY_MS: u32 = 200;
 /// Longest time between two looks at the buttons, in ms: their contacts have to hold for
 /// 5 ms to count.
 const BUTTONS_EVERY_MS: u32 = 5;
+
+/// The picture for the settings in the archive of pairing.
+const SETTINGS_ICON: &str = "/settings.bin";
 
 /// How far the moving picture of pairing sits above the top of the screen, in pixels.
 const PAIRING_LIFT: i32 = 8;
@@ -165,7 +170,63 @@ fn main() -> Result<(), Box<dyn Error>> {
                 unsafe { lvgl::lv_obj_set_y(movie.image(), -PAIRING_LIFT) };
             }
 
+            // SAFETY: the active screen lives for the rest of the program, and the
+            // pictures of pairing are loaded.
+            unsafe { settings_hint(active, pictures.file(SETTINGS_ICON).is_some()) };
             link.connect()?;
+        }
+    }
+}
+
+/// Puts the line "Click joystick for" with the picture for the settings at the bottom of
+/// the pairing screen, in the colours of the first theme: the pictures of pairing are the
+/// same for every theme. A controller that came with stock firmware 1.0 has no such
+/// picture; say so with `with_icon`, and the line names the settings in words.
+///
+/// # Safety
+///
+/// Call this on the thread of LVGL with a living `parent`, and with the pictures of
+/// pairing loaded.
+unsafe fn settings_hint(parent: *mut lvgl::lv_obj_t, with_icon: bool) {
+    let colors = Theme::Main.colors();
+
+    // SAFETY: by the contract of this function. The fonts are constants of the firmware;
+    // LVGL keeps pointers to the text and the path, which are static.
+    unsafe {
+        let row = lvgl::lv_obj_create(parent);
+
+        lvgl::lv_obj_set_size(row, ui::SIZE_CONTENT, ui::SIZE_CONTENT);
+        lvgl::lv_obj_set_layout(row, lvgl::lv_layout_t_LV_LAYOUT_FLEX);
+        lvgl::lv_obj_set_flex_flow(row, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
+        lvgl::lv_obj_set_flex_align(
+            row,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
+        );
+        lvgl::lv_obj_remove_flag(row, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
+        ui::set_padding(row, 2, 1);
+        lvgl::lv_obj_set_style_radius(row, 0, 0);
+        lvgl::lv_obj_set_style_border_width(row, 0, 0);
+        lvgl::lv_obj_set_style_bg_color(row, ui::color(colors.tertiary), 0);
+        lvgl::lv_obj_set_style_bg_opa(row, ui::OPAQUE, 0);
+        lvgl::lv_obj_align(row, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID, 0, 0);
+
+        let label = lvgl::lv_label_create(row);
+
+        lvgl::lv_obj_set_style_text_font(label, (&raw const fonts::lv_font_butter).cast(), 0);
+        lvgl::lv_obj_set_style_text_color(label, ui::color(colors.primary), 0);
+        ui::set_padding(label, 2, 0);
+
+        if with_icon {
+            lvgl::lv_label_set_text_static(label, c"Click joystick for".as_ptr());
+
+            let icon = lvgl::lv_image_create(row);
+
+            lvgl::lv_image_set_src(icon, c"S:/settings.bin".as_ptr().cast());
+            ui::set_margin(icon, 1);
+        } else {
+            lvgl::lv_label_set_text_static(label, c"Click joystick for settings".as_ptr());
         }
     }
 }

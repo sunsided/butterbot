@@ -36,6 +36,12 @@ remote_component = { name = "lvgl/lvgl", version = "9.2.0" }
 bindings_header = "src/lvgl_bindings.h"
 bindings_module = "lvgl"
 
+# The two fonts of the C++ firmware. See vendor/README.md.
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = "vendor/fonts"
+bindings_header = "vendor/fonts/include/butter_fonts.h"
+bindings_module = "fonts"
+
 # Same rules as the host workspace, except that FFI needs `unsafe`.
 [lints.rust]
 missing_docs = "deny"

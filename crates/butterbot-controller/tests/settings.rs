@@ -41,3 +41,11 @@ fn a_timeout_is_given_in_seconds() {
     assert_eq!(Timeout::Minutes2.seconds(), Some(120));
     assert_eq!(Timeout::Off.seconds(), None);
 }
+
+#[test]
+fn every_theme_has_its_colours_and_pictures() {
+    assert_eq!(Theme::Main.colors().primary, [160, 250, 0]);
+    assert_eq!(Theme::Blue.colors().tertiary, [255, 255, 255]);
+    assert_eq!(Theme::Main.archive(), "t_1.sz.hs");
+    assert_eq!(Theme::Blue.archive(), "t_4.sz.hs");
+}
