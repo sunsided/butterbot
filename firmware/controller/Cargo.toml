@@ -12,6 +12,11 @@ publish = false
 esp-idf-svc = "0.54.2"
 log = "0.4"
 
+# The rules of the controller and of its link to the robot, tested on the host.
+butterbot-behaviour = { path = "../../crates/butterbot-behaviour" }
+butterbot-controller = { path = "../../crates/butterbot-controller" }
+butterbot-protocol = { path = "../../crates/butterbot-protocol" }
+
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }
 

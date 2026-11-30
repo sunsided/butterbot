@@ -208,6 +208,44 @@ tasks:
       - espflash save-image --chip esp32s3 --flash-size 16mb --partition-table firmware/robot/partitions.csv {{.ELF}} {{.IMAGE}}
       - espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x10000 {{.IMAGE}}
 
+  controller:restore:
+    desc: Write the newest backup of the connected controller back to its flash
+    prompt: "This overwrites the whole flash of the connected board. Continue?"
+    cmds:
+      - task: controller:guard
+      - |
+        set -eu
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        mac=$1
+        file=$(ls {{.BACKUPS}}/controller-$mac/*.bin | sort | tail -1)
+        (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
+        echo "restoring $file"
+        espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x0 "$file"
+
+  controller:flash:
+    desc: "Build the controller firmware and write only its app image to the connected controller (BIN=bringup)"
+    summary: |
+      Writes the app image to the factory partition at 0x10000 and nothing else. The stock
+      bootloader (it switches on the battery reference), the partition table, NVS with the
+      bond of the robot, and the pictures in the file system stay as they are.
+
+      Refuses boards without a controller backup, see controller:guard. With the robot
+      connected too, name the port: PORT=/dev/ttyUSB1.
+      Undo with: task controller:restore
+    prompt: "This replaces the firmware app on the connected board. Continue?"
+    requires:
+      vars:
+        - name: BIN
+          enum: [bringup]
+    vars:
+      ELF: firmware/controller/target/xtensa-esp32s3-espidf/debug/{{.BIN}}
+      IMAGE: firmware/controller/target/{{.BIN}}.bin
+    cmds:
+      - task: controller:guard
+      - task: controller:build
+      - espflash save-image --chip esp32s3 --flash-size 4mb --partition-table firmware/controller/partitions.csv {{.ELF}} {{.IMAGE}}
+      - espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x10000 {{.IMAGE}}
+
   robot:monitor:
     desc: Show the log output of the connected board
     aliases: [controller:monitor]
