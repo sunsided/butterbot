@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod actions;
 pub mod assets;
 pub mod joystick;
 pub mod settings;
