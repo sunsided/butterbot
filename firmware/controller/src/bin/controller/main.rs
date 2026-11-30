@@ -10,7 +10,7 @@ use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
 use butterbot_controller::link::Status;
 use butterbot_controller::settings::Theme;
-use butterbot_controller::stage::{Change, Stage};
+use butterbot_controller::stage::{Change, Stage, makes_window};
 use butterbot_controller_firmware::board::Board;
 use butterbot_controller_firmware::home::Home;
 use butterbot_controller_firmware::lights::{Light, Lights};
@@ -221,6 +221,8 @@ impl AtHome {
     /// Does to the screen what the stage asks for.
     fn apply(&mut self, change: Option<Change>, now_ms: u32) {
         match change {
+            // The window on screen stays for an action that has none of its own.
+            Some(Change::Show(message)) if !makes_window(message.action) => {}
             Some(Change::Show(message)) => {
                 self.buttons.listening_over();
                 self.screen.show(&message, now_ms);

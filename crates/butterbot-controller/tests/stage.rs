@@ -137,3 +137,17 @@ fn the_oldest_waiting_report_goes_when_seventeen_wait() {
     let second = report(Action::Scenario(Scenario::Joke), &[1]);
     assert_eq!(stage.tick(1_000), Some(Change::Show(second)));
 }
+
+#[test]
+fn some_actions_have_no_window() {
+    use butterbot_controller::stage::makes_window;
+    use butterbot_protocol::{Action, Idle, Scenario};
+
+    assert!(makes_window(Action::Idle(Idle::Poke)));
+    assert!(makes_window(Action::Listen));
+    assert!(makes_window(Action::Scenario(Scenario::Joke)));
+    // The bar on top shows this one; a window for it would stay for good.
+    assert!(!makes_window(Action::Idle(Idle::ShutUp)));
+    assert!(!makes_window(Action::Idle(Idle::PhoneNotif)));
+    assert!(!makes_window(Action::Scenario(Scenario::ReadNotifs)));
+}

@@ -12,7 +12,7 @@
 //!     tick -- "window is 1 s old" --> Show
 //! ```
 
-use butterbot_protocol::{Action, Idle, Message, State};
+use butterbot_protocol::{Action, Idle, Message, Scenario, State};
 use std::collections::VecDeque;
 
 /// A window stays at least this long before the next one replaces it, in ms.
@@ -30,11 +30,31 @@ const MAX_WAITING: usize = 16;
 /// The first phase of listening, the one a new controller assumes.
 const LISTENING: u8 = 0;
 
+/// Whether the home screen has a window for an action. For the others it shows nothing
+/// new and keeps the window it has (`HomeScreen::createActionWindow` of the C++ firmware
+/// knows no such action).
+#[must_use]
+pub fn makes_window(action: Action) -> bool {
+    !matches!(
+        action,
+        Action::Rc(_)
+            | Action::Scenario(Scenario::ReadNotifs)
+            | Action::Idle(
+                Idle::None
+                    | Idle::PhoneNotif
+                    | Idle::BatteryLevel
+                    | Idle::ShutUp
+                    | Idle::SettingsSync
+            )
+    )
+}
+
 /// What the screen has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    /// Show a window for this report in place of the one on screen. Call
-    /// [`Stage::shown`] once the window exists.
+    /// Show a window for this report in place of the one on screen, if
+    /// [`makes_window`] says that its action has one. Call [`Stage::shown`] once the
+    /// window exists.
     Show(Message),
     /// Hand these details to the window on screen.
     Update(Vec<u8>),
