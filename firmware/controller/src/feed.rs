@@ -223,5 +223,8 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, newest: &Mutex<Newest>) {
         }
     }
 
-    log::info!("feed: {shown} pictures decoded, {dropped} dropped");
+    // SAFETY: a null handle asks about the calling task, which exists.
+    let unused = unsafe { sys::uxTaskGetStackHighWaterMark(ptr::null_mut()) };
+
+    log::info!("feed: {shown} pictures decoded, {dropped} dropped; {unused} bytes of stack unused");
 }

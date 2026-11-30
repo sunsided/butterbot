@@ -138,8 +138,9 @@ impl Stream {
             let length: [u8; LENGTH_LEN] = length.try_into().ok()?;
             let jpeg_len = u32::from_le_bytes(length) as usize;
 
-            // Not a frame after all: look for the next header behind this one.
-            if shuffled(length) != copy || OVERHEAD + jpeg_len > MAX_FRAME_LEN {
+            // Not a frame after all: look for the next header behind this one. Compared
+            // this way round, a length close to the largest number cannot wrap.
+            if shuffled(length) != copy || jpeg_len > MAX_FRAME_LEN - OVERHEAD {
                 self.waiting.drain(..HEADER.len());
                 continue;
             }

@@ -260,6 +260,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// Sends a command during remote control. A command the link does not take is only
+/// noted: a robot that drives out of reach is the usual end of remote control, and the
+/// link reports that by itself.
+fn tell(link: &Link, command: &Command) {
+    if let Err(error) = link.send(command) {
+        log::warn!("command not sent: {error}");
+    }
+}
+
 /// Whether the robot charges, by the number in its report.
 fn charge(number: u8) -> Charge {
     match number {
@@ -337,7 +346,7 @@ impl App {
     }
 
     /// Shows the screen of remote control and starts to listen for pictures.
-    fn open_remote(&mut self) -> Result<(), Box<dyn Error>> {
+    fn open_remote(&mut self) {
         self.shown = Shown::Nothing;
 
         let feed = Feed::start()
@@ -346,7 +355,7 @@ impl App {
         let sent = Drive { x: 0, y: 0 };
 
         // As the C++ firmware: the robot stands until the joystick says otherwise.
-        self.link.send(&Command::Drive(sent))?;
+        tell(&self.link, &Command::Drive(sent));
         self.shown = Shown::Remote(Box::new(AtRemote {
             screen: Remote::open(&self.screen),
             feed,
@@ -354,8 +363,6 @@ impl App {
             sent_ms: 0,
             leaving: false,
         }));
-
-        Ok(())
     }
 
     /// Takes the robot joining or leaving the Wi-Fi network: remote control starts when
@@ -364,7 +371,7 @@ impl App {
         log::info!("network: robot {presence:?}");
 
         match (presence, &self.shown) {
-            (Presence::Joined, Shown::Home(_)) => self.open_remote()?,
+            (Presence::Joined, Shown::Home(_)) => self.open_remote(),
             (Presence::Left, Shown::Remote(_)) => self.open_home()?,
             _ => {}
         }
@@ -380,7 +387,7 @@ impl App {
         edges: &[(Button, Edge)],
         position: Drive,
         now_ms: u32,
-    ) -> Result<bool, Box<dyn Error>> {
+    ) -> bool {
         if let Some(feed) = &at.feed {
             at.screen.show(|pixels| feed.fetch(pixels));
         }
@@ -388,22 +395,22 @@ impl App {
         if position != at.sent && now_ms.wrapping_sub(at.sent_ms) >= DRIVE_EVERY_MS {
             at.sent = position;
             at.sent_ms = now_ms;
-            link.send(&Command::Drive(position))?;
+            tell(link, &Command::Drive(position));
         }
 
         for &(button, edge) in edges {
             match (button, edge) {
                 (Button::ManualOverride, Edge::Press) => at.leaving = true,
                 (Button::ManualOverride, Edge::Release) if at.leaving => {
-                    link.send(&Command::ExitRc)?;
-                    return Ok(true);
+                    tell(link, &Command::ExitRc);
+                    return true;
                 }
                 (Button::ManualOverride, _) | (_, Edge::Release) => {}
-                (_, Edge::Press) => link.send(&Command::RcSound)?,
+                (_, Edge::Press) => tell(link, &Command::RcSound),
             }
         }
 
-        Ok(false)
+        false
     }
 
     /// Takes the settings from the screen, stores them, tells the robot and goes back to
@@ -570,7 +577,7 @@ impl App {
                 }
             }
             Shown::Remote(at) => {
-                if Self::drive(at, &self.link, edges, position, now_ms)? {
+                if Self::drive(at, &self.link, edges, position, now_ms) {
                     self.open_home()?;
                 }
             }

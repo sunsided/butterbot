@@ -106,6 +106,12 @@ impl AccessPoint {
         }))?;
         wifi.start()?;
 
+        log::info!(
+            "network: {:?}, up: {:?}",
+            wifi.ap_netif().get_ip_info().map(|info| info.ip),
+            wifi.ap_netif().is_up()
+        );
+
         Ok((
             Self {
                 network: Network {

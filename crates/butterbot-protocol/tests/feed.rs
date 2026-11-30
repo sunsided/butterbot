@@ -141,3 +141,17 @@ fn a_stream_keeps_only_so_much_when_nobody_reads() {
 
     assert_eq!(stream.next_jpeg().as_deref(), Some(&b"late"[..]));
 }
+
+#[test]
+fn a_stream_survives_the_largest_length_there_is() {
+    let mut stream = Stream::new();
+    let mut huge = framed(b"x");
+
+    // All bytes alike, so the shuffled copy matches. On the chip, with 32 bits, adding
+    // anything to this length wraps.
+    huge[8..16].copy_from_slice(&[0xff; 8]);
+    stream.push(&huge);
+    stream.push(&framed(b"next"));
+
+    assert_eq!(stream.next_jpeg().as_deref(), Some(&b"next"[..]));
+}
