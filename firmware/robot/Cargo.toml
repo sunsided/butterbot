@@ -19,23 +19,23 @@ esp-idf-svc = "0.54.2"
 log = "0.4"
 
 # Board bring-up: the chip drivers of this repository on a shared I2C bus.
-bm8563 = { path = "../crates/bm8563" }
-butterbot-audio = { path = "../crates/butterbot-audio" }
-butterbot-base-board = { path = "../crates/butterbot-base-board" }
-butterbot-behaviour = { path = "../crates/butterbot-behaviour" }
-butterbot-phone = { path = "../crates/butterbot-phone" }
-butterbot-phrases = { path = "../crates/butterbot-phrases" }
-butterbot-protocol = { path = "../crates/butterbot-protocol" }
-butterbot-vision = { path = "../crates/butterbot-vision" }
-butterbot-voice = { path = "../crates/butterbot-voice" }
+bm8563 = { path = "../../crates/bm8563" }
+butterbot-audio = { path = "../../crates/butterbot-audio" }
+butterbot-base-board = { path = "../../crates/butterbot-base-board" }
+butterbot-behaviour = { path = "../../crates/butterbot-behaviour" }
+butterbot-phone = { path = "../../crates/butterbot-phone" }
+butterbot-phrases = { path = "../../crates/butterbot-phrases" }
+butterbot-protocol = { path = "../../crates/butterbot-protocol" }
+butterbot-vision = { path = "../../crates/butterbot-vision" }
+butterbot-voice = { path = "../../crates/butterbot-voice" }
 embedded-hal = "1.0.0"
 embedded-hal-bus = { version = "0.3.0", features = ["std"] }
-sc7a20 = { path = "../crates/sc7a20" }
-tca9555-ng = { path = "../crates/tca9555-ng" }
+sc7a20 = { path = "../../crates/sc7a20" }
+tca9555-ng = { path = "../../crates/tca9555-ng" }
 
 [build-dependencies]
 embuild = { version = "0.33.7", features = ["espidf"] }
-# Reads the build settings of the owner, ../butterbot.nova, checked against ../butterbot.novs.
+# Reads the build settings of the owner, butterbot.nova at the root of the repository, checked against butterbot.novs.
 novafile = { version = "0.8.1", default-features = false, features = ["serde", "schema"] }
 serde = { version = "1", features = ["derive"] }
 

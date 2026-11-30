@@ -18,7 +18,7 @@ firmware yet.
 | Path | What |
 |---|---|
 | [`crates/`](crates) | Register maps and drivers for the board's I²C chips (`no_std`), plus the hardware-free parts of the firmware: audio decoding and effects, voice command table and matching. Tested on the host. |
-| [`firmware/`](firmware) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
+| [`firmware/robot/`](firmware/robot) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
 | [`docs/hardware/`](docs/hardware) | The schematics of the robot and its modules, by CircuitMess, mirrored unchanged. Not covered by the licences of this repository. |
 | [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
 | [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
@@ -115,7 +115,7 @@ The firmware needs the Espressif toolchain:
 ```sh
 cargo install espup ldproxy espflash
 espup install
-task firmware:build
+task robot:build
 ```
 
 The first build downloads ESP-IDF and takes a while.
@@ -145,13 +145,13 @@ Back up the robot before the first flash. The tasks refuse to write to a board t
 backup named `butterbot`, so another ESP32 on the same machine cannot be hit by accident.
 
 ```sh
-task firmware:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
-task firmware:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera|faces|recognize|objects|robot
-task firmware:monitor PORT=/dev/ttyUSB0
-task firmware:restore PORT=/dev/ttyUSB0                 # back to the newest backup
+task robot:backup NAME=butterbot PORT=/dev/ttyUSB0   # reads the whole flash, writes nothing
+task robot:flash BIN=ble PORT=/dev/ttyUSB0           # writes the app only; BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera|faces|recognize|objects|robot
+task robot:monitor PORT=/dev/ttyUSB0
+task robot:restore PORT=/dev/ttyUSB0                 # back to the newest backup
 ```
 
-`firmware:flash` replaces only the app. The stock bootloader, the partition table, the speech
+`robot:flash` replaces only the app. The stock bootloader, the partition table, the speech
 and vision models and the settings stay as they are, so the robot must run stock firmware
 v1.1 before. A backup holds the Bluetooth keys of the robot: keep `backups/` out of Git.
 
@@ -178,9 +178,9 @@ theirs; none of the licences above applies to them. See the note in that directo
 The sound clips are decoded with [Symphonia](https://github.com/pdeljanov/Symphonia)
 (MPL-2.0), used as an unmodified dependency.
 
-Speech uses [flite](https://github.com/festvox/flite), vendored in `firmware/vendor/flite` with the
+Speech uses [flite](https://github.com/festvox/flite), vendored in `firmware/robot/vendor/flite` with the
 patches of the original firmware. Its files carry their own licence notices (Carnegie Mellon
-University and others, BSD-style); see `firmware/vendor/README.md`.
+University and others, BSD-style); see `firmware/robot/vendor/README.md`.
 
 This project is not affiliated with CircuitMess. ButterBot is their product; the original
 firmware is at [CircuitMess/ButterBot-Firmware-Public][upstream].

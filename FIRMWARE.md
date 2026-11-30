@@ -1,6 +1,6 @@
 # Stock firmware
 
-Two images of the stock firmware were read from the robot with `task firmware:backup`
+Two images of the stock firmware were read from the robot with `task robot:backup`
 (`espflash read-flash` 4.7.0, whole 16 MB flash from offset `0x0`). They are the rollback images
 and the reference for the port.
 
@@ -55,7 +55,7 @@ the dump is erased flash from there on). The update wiped the NVS partition, so 
 no bond.
 
 `factory` grew from 8432K to 8640K, which moved every partition behind it by `0x34000`.
-`firmware/partitions.csv` is this layout.
+`firmware/robot/partitions.csv` is this layout.
 
 | Partition | Offset | Size | SHA-256 |
 |---|---|---|---|
@@ -72,7 +72,7 @@ no bond.
 
 ## Restoring
 
-`task firmware:restore` writes the newest dump in `backups/butterbot-<mac>/` back to the robot,
+`task robot:restore` writes the newest dump in `backups/butterbot-<mac>/` back to the robot,
 which is the updated image. Without a dump, the same state comes from upstream:
 
 ```sh

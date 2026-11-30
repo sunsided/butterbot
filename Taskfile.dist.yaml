@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  # Serial port of the robot, e.g. `task firmware:backup NAME=butterbot PORT=/dev/ttyACM0`.
+  # Serial port of the robot, e.g. `task robot:backup NAME=butterbot PORT=/dev/ttyACM0`.
   # Without it, espflash picks or asks.
   PORT: '{{ .PORT | default "" }}'
   PORT_FLAG: '{{ if .PORT }}--port {{ .PORT }}{{ end }}'
@@ -28,11 +28,11 @@ tasks:
       - cargo test --workspace {{.CLI_ARGS}}
 
   fmt:
-    desc: Format the chip crates and the firmware
+    desc: Format the crates and the robot firmware
     aliases: [format]
     cmds:
       - cargo fmt --all
-      - cargo fmt --manifest-path firmware/Cargo.toml
+      - cargo fmt --manifest-path firmware/robot/Cargo.toml
 
   lint:
     desc: Run clippy on the chip crates, warnings are errors
@@ -51,9 +51,9 @@ tasks:
       - task: check
       - task: test
 
-  firmware:build:
-    desc: Build the firmware for the ESP32-S3 (first run downloads ESP-IDF)
-    dir: firmware
+  robot:build:
+    desc: Build the robot firmware for the ESP32-S3 (first run downloads ESP-IDF)
+    dir: firmware/robot
     preconditions:
       - sh: rustup toolchain list | grep -q '^esp'
         msg: "esp toolchain not found — cargo install espup && espup install"
@@ -62,7 +62,7 @@ tasks:
     cmds:
       - cargo build {{ if .FEATURES }}--features {{ .FEATURES }}{{ end }} {{.CLI_ARGS}}
 
-  firmware:backup:
+  robot:backup:
     desc: "Read the whole flash of the connected board into backups/ (NAME=butterbot)"
     summary: |
       Reads the complete flash of the connected ESP board into
@@ -84,7 +84,7 @@ tasks:
     cmds:
       - |
         set -eu
-        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1; size=$2
         dir={{.BACKUPS}}/{{.NAME}}-$mac
         file=$dir/$(date +%Y%m%d-%H%M%S).bin
@@ -96,7 +96,7 @@ tasks:
         (cd "$dir" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
         echo "backup complete: $file"
 
-  firmware:guard:
+  robot:guard:
     desc: Check that the connected board is a ButterBot with a backup
     summary: |
       Fails unless backups/butterbot-<mac>/ holds a complete image of the connected board.
@@ -107,53 +107,53 @@ tasks:
     cmds:
       - |
         set -eu
-        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1
         if ! ls {{.BACKUPS}}/butterbot-$mac/*.bin >/dev/null 2>&1; then
           echo "refusing: no backup for board $mac in {{.BACKUPS}}/butterbot-$mac/" >&2
-          echo "if this board is the ButterBot, run: task firmware:backup NAME=butterbot" >&2
+          echo "if this board is the ButterBot, run: task robot:backup NAME=butterbot" >&2
           exit 1
         fi
         echo "board $mac is a backed-up ButterBot"
 
-  firmware:restore:
+  robot:restore:
     desc: Write the newest backup of the connected ButterBot back to its flash
     prompt: "This overwrites the whole flash of the connected board. Continue?"
     cmds:
-      - task: firmware:guard
+      - task: robot:guard
       - |
         set -eu
-        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1
         file=$(ls {{.BACKUPS}}/butterbot-$mac/*.bin | sort | tail -1)
         (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
         echo "restoring $file"
         espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x0 "$file"
 
-  firmware:flash:
-    desc: "Build the firmware and write only its app image to the connected ButterBot (BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera|faces|recognize|objects|robot)"
+  robot:flash:
+    desc: "Build the robot firmware and write only its app image to the connected ButterBot (BIN=voice|ble|bringup|tone|clip|speak|playback|listen|link|rc|camera|faces|recognize|objects|robot)"
     summary: |
       Writes the app image to the factory partition at 0x10000 and nothing else. The stock
       bootloader (with its power-pin hook), the partition table, the speech models, NVS and
       the file system stay as they are; partitions.csv is the one of the stock firmware.
 
-      Refuses boards without a ButterBot backup, see firmware:guard.
-      Undo with: task firmware:restore
+      Refuses boards without a ButterBot backup, see robot:guard.
+      Undo with: task robot:restore
     prompt: "This replaces the firmware app on the connected board. Continue?"
     requires:
       vars:
         - name: BIN
           enum: [voice, ble, bringup, tone, clip, speak, playback, listen, link, rc, camera, faces, recognize, objects, robot]
     vars:
-      ELF: firmware/target/xtensa-esp32s3-espidf/debug/{{.BIN}}
-      IMAGE: firmware/target/{{.BIN}}.bin
+      ELF: firmware/robot/target/xtensa-esp32s3-espidf/debug/{{.BIN}}
+      IMAGE: firmware/robot/target/{{.BIN}}.bin
     cmds:
-      - task: firmware:guard
-      - task: firmware:build
-      - espflash save-image --chip esp32s3 --flash-size 16mb --partition-table firmware/partitions.csv {{.ELF}} {{.IMAGE}}
+      - task: robot:guard
+      - task: robot:build
+      - espflash save-image --chip esp32s3 --flash-size 16mb --partition-table firmware/robot/partitions.csv {{.ELF}} {{.IMAGE}}
       - espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x10000 {{.IMAGE}}
 
-  firmware:monitor:
+  robot:monitor:
     desc: Show the log output of the connected board
     cmds:
       - espflash monitor {{.PORT_FLAG}} {{.CLI_ARGS}}

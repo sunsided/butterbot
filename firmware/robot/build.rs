@@ -18,13 +18,13 @@ const CXX_SYMBOLS: [&str; 2] = [
 ];
 
 /// The schema of the build settings.
-const SCHEMA: &str = "../butterbot.novs";
+const SCHEMA: &str = "../../butterbot.novs";
 
 /// The build settings of the owner; the file may be missing.
-const SETTINGS: &str = "../butterbot.nova";
+const SETTINGS: &str = "../../butterbot.nova";
 
 /// The build settings that count where the owner set nothing.
-const DEFAULTS: &str = "../butterbot.example.nova";
+const DEFAULTS: &str = "../../butterbot.example.nova";
 
 /// How the sensor under the robot is used, as the schema names it.
 #[derive(Clone, Copy, Deserialize)]
