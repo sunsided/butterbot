@@ -3,8 +3,10 @@
 
 use esp_idf_svc::sys::lvgl;
 
-/// A width or height that follows the content: `LV_SIZE_CONTENT` of LVGL.
-pub const SIZE_CONTENT: i32 = 2001 + (1 << 29);
+/// A width or height that follows the content: `LV_SIZE_CONTENT` of LVGL 9, which is the
+/// largest coordinate with the bit for special values. (LVGL 8 used 2001, which LVGL 9 reads
+/// as 2001 % of the parent.)
+pub const SIZE_CONTENT: i32 = 0x3FFF_FFFF;
 
 /// Fully opaque: `LV_OPA_COVER` of LVGL.
 pub const OPAQUE: u8 = 255;
