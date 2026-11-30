@@ -107,6 +107,14 @@ impl Timeout {
         (self != Self::Off).then(|| u32::from(self as u8) * 60)
     }
 
+    /// Whether the controller has to switch off after this many ms without a button
+    /// (`ShutdownService::tick` of the C++ firmware).
+    #[must_use]
+    pub fn is_over(self, idle_ms: u32) -> bool {
+        self.seconds()
+            .is_some_and(|seconds| idle_ms / 1_000 >= seconds)
+    }
+
     /// The timeout with a stored number.
     fn stored(number: u8) -> Option<Self> {
         Self::ALL

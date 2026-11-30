@@ -1,10 +1,10 @@
 //! The firmware of the controller: the intro, the pairing screen while the controller
 //! looks for the robot, the home screen while the link is ready, and the settings.
 //!
-//! Not ported yet: remote control, the patterns of the lights, and switching off after a
-//! time without a button.
+//! Not ported yet: remote control and the patterns of the lights.
 //!
-//! As the C++ firmware, it switches the controller off when the battery is empty.
+//! As the C++ firmware, it switches the controller off when the battery is empty, and
+//! after the time without a button that the settings name.
 
 use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::actions::{Choice, Menu};
@@ -134,6 +134,8 @@ struct App {
     seen: Seen,
     /// The level of the battery of the controller.
     level: Level,
+    /// When a button was last pressed or let go, in ms.
+    active_ms: u32,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -181,6 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         connected: false,
         seen: Seen::default(),
         level: battery.level(),
+        active_ms: 0,
     };
 
     loop {
@@ -382,6 +385,21 @@ impl App {
         now_ms: u32,
     ) -> Result<(), Box<dyn Error>> {
         let clicked = edges.contains(&(Button::Joystick, Edge::Release));
+        // On the settings screen the time counts as it is being set there.
+        let timeout = match &self.shown {
+            Shown::Settings(at) => at.editor.settings().timeout,
+            _ => self.settings.timeout,
+        };
+
+        // As the C++ firmware: only the buttons count, not the joystick being moved.
+        if !edges.is_empty() {
+            self.active_ms = now_ms;
+        }
+
+        if timeout.is_over(now_ms.wrapping_sub(self.active_ms)) {
+            log::info!("no button for a long time, switching off");
+            power::shutdown(&mut self.lights);
+        }
 
         match &mut self.shown {
             // The intro ends by itself.

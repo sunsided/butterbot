@@ -138,3 +138,11 @@ fn settings_of_the_first_firmware_say_nothing_about_the_robot() {
     assert_eq!(settings.bottom_sensor, BottomSensorMode::Reduced);
     assert_eq!(settings.activity, ActivityMode::Active);
 }
+
+#[test]
+fn the_controller_switches_off_after_its_time_without_a_button() {
+    assert!(!Timeout::Minutes2.is_over(119_999));
+    assert!(Timeout::Minutes2.is_over(120_000));
+    assert!(!Timeout::Minutes30.is_over(120_000));
+    assert!(!Timeout::Off.is_over(u32::MAX));
+}
