@@ -618,22 +618,6 @@ impl Robot {
                 self.on_battery(event);
             }
 
-            // TEMPORARY: say what the front sensor sees, to find out where it looks.
-            {
-                static LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
-                let now = self.ground.surroundings().front_covered.map_or(2, u8::from);
-
-                if self.state == State::Idle
-                    && LAST.swap(now, std::sync::atomic::Ordering::Relaxed) != now
-                    && now != 2
-                {
-                    log::warn!("TEMPORARY front sensor: {now}");
-                    self.play([Sound::Speech(
-                        if now == 1 { "front" } else { "clear" }.into(),
-                    )]);
-                }
-            }
-
             if self.state == State::Idle && self.gas_ready_at.is_some_and(|at| Instant::now() >= at)
             {
                 self.gas_set_up();
