@@ -791,6 +791,11 @@ impl Robot {
     /// Muting only turns the speaker down, as in the C++ firmware (`toggleMute` in
     /// `main.cpp`): the robot still says every sentence in full, without sound, and is busy
     /// for as long as that takes. A muted robot therefore reacts late.
+    ///
+    /// Unlike the C++ firmware, speaking again restores the loudness from before: there the
+    /// robot starts at 0.8 and comes back at 1.0, louder than it was. That is pull request 2
+    /// of the C++ firmware, open at the time of writing:
+    /// <https://github.com/CircuitMess/ButterBot-Firmware-Public/pull/2>.
     fn toggle_mute(&mut self) {
         self.muted = !self.muted;
         self.audio
