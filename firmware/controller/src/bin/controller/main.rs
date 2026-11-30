@@ -1,30 +1,33 @@
-//! The firmware of the controller. So far: the intro, then the moving picture of pairing
-//! while the controller looks for the robot. The big green light is on while the link is
-//! ready, and the messages of the robot go to the log. The buttons work as on the home
-//! screen of the C++ firmware, without its pop-ups: poke, shut up, a short summon press to
-//! make the robot listen and a long one to make it come.
+//! The firmware of the controller: the intro, the pairing screen while the controller
+//! looks for the robot, and the home screen while the link is ready.
+//!
+//! Not ported yet: the list of actions, the settings, remote control, the patterns of the
+//! lights, and switching off after a time without a button.
 //!
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
-use butterbot_behaviour::battery::Level;
-use butterbot_controller::buttons::{Button, Context, Debounce, Effect, Home};
+use butterbot_behaviour::battery::{Charge, Level};
+use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
 use butterbot_controller::link::Status;
 use butterbot_controller::settings::Theme;
+use butterbot_controller::stage::{Change, Stage};
 use butterbot_controller_firmware::board::Board;
-use butterbot_controller_firmware::lights::Light;
+use butterbot_controller_firmware::home::Home;
+use butterbot_controller_firmware::lights::{Light, Lights};
 use butterbot_controller_firmware::link::{Link, Report};
 use butterbot_controller_firmware::movie::Movie;
 use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
-use butterbot_controller_firmware::ui;
-use butterbot_protocol::{Action, Idle};
+use butterbot_controller_firmware::screen::Screen;
+use butterbot_controller_firmware::ui::{self, Page};
+use butterbot_protocol::{Action, Idle, Message};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::io::vfs::MountedSpiffs;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
-use esp_idf_svc::sys::{self, fonts, lvgl};
+use esp_idf_svc::sys::{self, lvgl};
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -42,6 +45,40 @@ const SETTINGS_ICON: &str = "/settings.bin";
 
 /// How far the moving picture of pairing sits above the top of the screen, in pixels.
 const PAIRING_LIFT: i32 = 8;
+
+/// Black, the background of the intro and of pairing.
+const BLACK: [u8; 3] = [0, 0, 0];
+
+/// A moving picture on a page of its own. The movie stops before the page goes.
+struct Cinema {
+    /// The moving picture.
+    movie: Option<Movie>,
+    /// What it is drawn on.
+    page: Page,
+}
+
+/// What is on the display.
+enum Shown {
+    /// The intro, once after the start.
+    Intro(Cinema),
+    /// The moving picture of pairing, while the controller looks for the robot.
+    Pairing(#[expect(dead_code, reason = "held only to keep it on the display")] Cinema),
+    /// Nothing, for the moment between two screens: the old one has to go before its
+    /// pictures do.
+    Nothing,
+    /// The home screen, while the link is ready.
+    Home(Box<AtHome>),
+}
+
+/// The home screen with what decides what it shows.
+struct AtHome {
+    /// The screen.
+    screen: Home,
+    /// Which window is shown for what the robot does.
+    stage: Stage,
+    /// What the buttons do.
+    buttons: Buttons,
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
@@ -64,53 +101,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     let storage = unsafe { Spiffs::new("storage") }?;
     let _mounted = MountedSpiffs::mount(storage, ROOT, 16)?;
     let pictures = Pictures::new(&screen);
-
-    // SAFETY: LVGL runs on this thread, as the screen of the board proves.
-    let active = unsafe {
-        let active = lvgl::lv_screen_active();
-        lvgl::lv_obj_set_style_bg_color(active, lvgl::lv_color_black(), 0);
-        lvgl::lv_obj_remove_flag(active, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
-        active
-    };
-
-    pictures.load("intro.sz.hs")?;
-    // SAFETY: the active screen lives for the rest of the program.
-    let mut movie = unsafe { Movie::start(&pictures, active, "/intro", false) };
-    let mut pairing = false;
-    let mut since_battery_ms = 0;
+    // The settings are not stored yet: the first theme it is.
+    let theme = Theme::default();
     let started = Instant::now();
     let mut contacts = [Debounce::default(); 5];
-    let mut home = Home::new();
-    // The C++ firmware never clears its note that the robot is idle, so remote control may
-    // always be asked for. No windows yet.
-    let context = Context {
-        window: false,
-        robot_idle: true,
-    };
+    let mut since_battery_ms = 0;
+    let mut shown = Shown::Intro(cinema(&screen, &pictures, "intro.sz.hs", "/intro", false)?);
 
     loop {
         let wait_ms = screen.update().min(BUTTONS_EVERY_MS);
-        // Wraps after 49 days, which the rules for the buttons expect.
+        // Wraps after 49 days, which the rules for the buttons and windows expect.
         #[expect(clippy::cast_possible_truncation, reason = "see the comment above")]
         let now_ms = started.elapsed().as_millis() as u32;
-        let mut effects = home.tick(now_ms);
-
-        for ((pin, contact), button) in buttons.iter().zip(&mut contacts).zip(Button::ALL) {
-            if let Some(edge) = contact.read(pin.is_low(), now_ms) {
-                effects.extend(home.on(button, edge, now_ms, context));
-            }
-        }
-
-        for effect in effects {
-            match effect {
-                Effect::Send(command) => {
-                    log::info!("sending {command:?}");
-                    link.send(&command)?;
-                }
-                // The pop-ups, the list of actions and remote control come later.
-                other => log::info!("not ported yet: {other:?}"),
-            }
-        }
+        let edges: Vec<_> = buttons
+            .iter()
+            .zip(&mut contacts)
+            .zip(Button::ALL)
+            .filter_map(|((pin, contact), button)| {
+                Some((button, contact.read(pin.is_low(), now_ms)?))
+            })
+            .collect();
 
         FreeRtos::delay_ms(wait_ms);
         since_battery_ms += wait_ms;
@@ -123,59 +133,195 @@ fn main() -> Result<(), Box<dyn Error>> {
                 log::error!("battery empty, switching off");
                 power::shutdown(&mut lights);
             }
+
+            if let Shown::Home(home) = &mut shown {
+                home.screen.set_controller_battery(battery.level());
+            }
+        }
+
+        // The intro ends by itself.
+        if matches!(&shown, Shown::Intro(intro) if intro.movie.as_ref().is_none_or(Movie::is_done))
+        {
+            drop(std::mem::replace(&mut shown, Shown::Nothing));
+            shown = Shown::Pairing(pairing(&screen, &pictures)?);
+            link.connect()?;
         }
 
         for report in inbox.try_iter() {
-            match report {
-                Report::Status(status) => {
+            match (report, &mut shown) {
+                (Report::Status(Status::Ready), _) => {
+                    log::info!("link: ready");
+                    connection_lights(&mut lights, true)?;
+                    drop(std::mem::replace(&mut shown, Shown::Nothing));
+                    pictures.load(theme.archive())?;
+                    shown = Shown::Home(Box::new(AtHome {
+                        screen: Home::open(&screen, theme.colors(), battery.level()),
+                        stage: Stage::new(),
+                        buttons: Buttons::new(),
+                    }));
+                }
+                (Report::Status(status), current) => {
                     log::info!("link: {status:?}");
+                    connection_lights(&mut lights, false)?;
 
-                    // Two calls: a number picked by a condition here breaks the compiler
-                    // for this chip ("Cannot select ... PCREL_WRAPPER").
-                    if status == Status::Ready {
-                        lights.set(Light::BigGreen, 1.0)?;
-                    } else {
-                        lights.set(Light::BigGreen, 0.0)?;
-                        // The controller looks until it has the robot.
-                        link.connect()?;
+                    if matches!(current, Shown::Home(_)) {
+                        drop(std::mem::replace(current, Shown::Nothing));
+                        *current = Shown::Pairing(pairing(&screen, &pictures)?);
                     }
+
+                    // The controller looks until it has the robot.
+                    link.connect()?;
                 }
-                Report::Message(message) => {
+                (Report::Message(message), Shown::Home(home)) => {
                     log::info!("robot: {message:?}");
-
-                    if message.action == Action::Idle(Idle::None) {
-                        home.listening_over();
-                    }
+                    home.hear(message, now_ms);
                 }
+                (Report::Message(_), _) => {}
             }
         }
 
-        if !pairing && movie.as_ref().is_none_or(Movie::is_done) {
-            pairing = true;
-
-            // The picture of the intro goes before its archive does.
-            if let Some(intro) = movie.take() {
-                let image = intro.image();
-                drop(intro);
-                // SAFETY: the image is a living child of the active screen.
-                unsafe { lvgl::lv_obj_delete(image) };
+        if let Shown::Home(home) = &mut shown {
+            for effect in home.act(&edges, now_ms) {
+                match effect {
+                    Effect::Send(command) => {
+                        log::info!("sending {command:?}");
+                        link.send(&command)?;
+                    }
+                    other => log::info!("not ported yet: {other:?}"),
+                }
             }
-
-            pictures.load("pairing.sz.hs")?;
-            // SAFETY: the active screen lives for the rest of the program.
-            movie = unsafe { Movie::start(&pictures, active, "/pairing", true) };
-
-            if let Some(movie) = &movie {
-                // SAFETY: the image of a running movie is alive.
-                unsafe { lvgl::lv_obj_set_y(movie.image(), -PAIRING_LIFT) };
-            }
-
-            // SAFETY: the active screen lives for the rest of the program, and the
-            // pictures of pairing are loaded.
-            unsafe { settings_hint(active, pictures.file(SETTINGS_ICON).is_some()) };
-            link.connect()?;
         }
     }
+}
+
+impl AtHome {
+    /// Takes a report of the robot.
+    fn hear(&mut self, message: Message, now_ms: u32) {
+        match (message.action, message.payload.as_slice()) {
+            (Action::Idle(Idle::BatteryLevel), &[level, charge]) => {
+                let charge = match charge {
+                    1 => Charge::Charging,
+                    2 => Charge::Full,
+                    _ => Charge::Unplugged,
+                };
+
+                self.screen.set_robot_battery(level, charge);
+            }
+            // The C++ firmware never notes this, so its picture never shows.
+            (Action::Idle(Idle::ShutUp), &[muted, ..]) => self.screen.set_muted(muted != 0),
+            (Action::Idle(Idle::None), _) => self.buttons.listening_over(),
+            _ => {}
+        }
+
+        let change = self.stage.report(message, now_ms);
+
+        self.apply(change, now_ms);
+    }
+
+    /// Does to the screen what the stage asks for.
+    fn apply(&mut self, change: Option<Change>, now_ms: u32) {
+        match change {
+            Some(Change::Show(message)) => {
+                self.buttons.listening_over();
+                self.screen.show(&message, now_ms);
+                self.stage.shown(now_ms);
+            }
+            Some(Change::Clear) => {
+                self.buttons.listening_over();
+                self.screen.clear();
+            }
+            // The windows have no details yet.
+            Some(Change::Update(_)) | None => {}
+        }
+    }
+
+    /// Lets time pass and takes the presses and releases of the buttons. Returns what is
+    /// left to do outside the screen.
+    fn act(&mut self, edges: &[(Button, Edge)], now_ms: u32) -> Vec<Effect> {
+        let change = self.stage.tick(now_ms);
+
+        self.apply(change, now_ms);
+
+        // The C++ firmware never clears its note that the robot is idle, so remote control
+        // may always be asked for.
+        let context = Context {
+            window: self.stage.has_window(),
+            robot_idle: true,
+        };
+        let mut effects = self.buttons.tick(now_ms);
+
+        for &(button, edge) in edges {
+            effects.extend(self.buttons.on(button, edge, now_ms, context));
+        }
+
+        effects.retain(|&effect| match effect {
+            Effect::Hold { title, fill_ms } => {
+                self.screen.hold(title, fill_ms, now_ms);
+                false
+            }
+            Effect::Hint(text) => {
+                self.screen.hint(text);
+                false
+            }
+            Effect::ClearPopup => {
+                self.screen.clear_popup();
+                false
+            }
+            _ => true,
+        });
+        self.screen.tick(
+            now_ms,
+            !self.stage.is_busy() && !self.buttons.covers_screen(),
+            self.buttons.awaits_remote(),
+        );
+
+        effects
+    }
+}
+
+/// Shows on the lights whether the robot is connected.
+fn connection_lights(lights: &mut Lights, connected: bool) -> Result<(), sys::EspError> {
+    // Two calls: a number picked by a condition here breaks the compiler for this chip
+    // ("Cannot select ... PCREL_WRAPPER").
+    if connected {
+        lights.set(Light::Wifi, 1.0)
+    } else {
+        lights.set(Light::Wifi, 0.0)
+    }
+}
+
+/// Loads an archive and plays the moving picture in one of its folders on a black page.
+fn cinema(
+    screen: &Screen,
+    pictures: &Pictures,
+    archive: &str,
+    folder: &str,
+    looping: bool,
+) -> std::io::Result<Cinema> {
+    pictures.load(archive)?;
+
+    let page = Page::new(screen, BLACK);
+    // SAFETY: the page outlives the movie: the fields of `Cinema` drop in their order.
+    let movie = unsafe { Movie::start(pictures, page.object(), folder, looping) };
+
+    Ok(Cinema { movie, page })
+}
+
+/// Builds the pairing screen: its moving picture and the line that points to the settings.
+fn pairing(screen: &Screen, pictures: &Pictures) -> std::io::Result<Cinema> {
+    let cinema = cinema(screen, pictures, "pairing.sz.hs", "/pairing", true)?;
+
+    // SAFETY: the page and the image of the running movie are alive, and the pictures of
+    // pairing are loaded.
+    unsafe {
+        if let Some(movie) = &cinema.movie {
+            lvgl::lv_obj_set_y(movie.image(), -PAIRING_LIFT);
+        }
+
+        settings_hint(cinema.page.object(), pictures.file(SETTINGS_ICON).is_some());
+    }
+
+    Ok(cinema)
 }
 
 /// Puts the line "Click joystick for" with the picture for the settings at the bottom of
@@ -190,43 +336,26 @@ fn main() -> Result<(), Box<dyn Error>> {
 unsafe fn settings_hint(parent: *mut lvgl::lv_obj_t, with_icon: bool) {
     let colors = Theme::Main.colors();
 
-    // SAFETY: by the contract of this function. The fonts are constants of the firmware;
-    // LVGL keeps pointers to the text and the path, which are static.
+    // SAFETY: by the contract of this function.
     unsafe {
-        let row = lvgl::lv_obj_create(parent);
+        let row = ui::plain_box(parent);
 
         lvgl::lv_obj_set_size(row, ui::SIZE_CONTENT, ui::SIZE_CONTENT);
-        lvgl::lv_obj_set_layout(row, lvgl::lv_layout_t_LV_LAYOUT_FLEX);
-        lvgl::lv_obj_set_flex_flow(row, lvgl::lv_flex_flow_t_LV_FLEX_FLOW_ROW);
-        lvgl::lv_obj_set_flex_align(
-            row,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_START,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
-            lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER,
-        );
-        lvgl::lv_obj_remove_flag(row, lvgl::lv_obj_flag_t_LV_OBJ_FLAG_SCROLLABLE);
+        ui::set_flow(row, false, lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER);
         ui::set_padding(row, 2, 1);
-        lvgl::lv_obj_set_style_radius(row, 0, 0);
-        lvgl::lv_obj_set_style_border_width(row, 0, 0);
         lvgl::lv_obj_set_style_bg_color(row, ui::color(colors.tertiary), 0);
         lvgl::lv_obj_set_style_bg_opa(row, ui::OPAQUE, 0);
         lvgl::lv_obj_align(row, lvgl::lv_align_t_LV_ALIGN_BOTTOM_MID, 0, 0);
 
-        let label = lvgl::lv_label_create(row);
-
-        lvgl::lv_obj_set_style_text_font(label, (&raw const fonts::lv_font_butter).cast(), 0);
-        lvgl::lv_obj_set_style_text_color(label, ui::color(colors.primary), 0);
-        ui::set_padding(label, 2, 0);
-
         if with_icon {
-            lvgl::lv_label_set_text_static(label, c"Click joystick for".as_ptr());
+            let label = ui::label(row, "Click joystick for", colors.primary);
 
-            let icon = lvgl::lv_image_create(row);
-
-            lvgl::lv_image_set_src(icon, c"S:/settings.bin".as_ptr().cast());
-            ui::set_margin(icon, 1);
+            ui::set_padding(label, 2, 0);
+            ui::set_margin(ui::image(row, c"S:/settings.bin"), 1);
         } else {
-            lvgl::lv_label_set_text_static(label, c"Click joystick for settings".as_ptr());
+            let label = ui::label(row, "Click joystick for settings", colors.primary);
+
+            ui::set_padding(label, 2, 0);
         }
     }
 }

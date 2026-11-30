@@ -8,6 +8,7 @@ pub mod battery;
 pub mod board;
 pub mod config;
 pub mod display;
+pub mod home;
 pub mod lights;
 pub mod link;
 pub mod movie;
