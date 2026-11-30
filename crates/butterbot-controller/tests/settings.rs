@@ -49,3 +49,74 @@ fn every_theme_has_its_colours_and_pictures() {
     assert_eq!(Theme::Main.archive(), "t_1.sz.hs");
     assert_eq!(Theme::Blue.archive(), "t_4.sz.hs");
 }
+
+#[test]
+fn the_joystick_edits_the_settings() {
+    use butterbot_controller::keys::Key;
+    use butterbot_controller::settings::{Edit, Editor, Row};
+
+    let mut editor = Editor::new(Settings::default());
+
+    assert_eq!(editor.focus(), Row::Theme);
+    assert_eq!(editor.value(Row::Theme), "GREEN MACHINE");
+    // Left of the first theme is the last one.
+    assert_eq!(editor.press(Key::Left), Some(Edit::Value(Row::Theme)));
+    assert_eq!(editor.value(Row::Theme), "THE MEMO DEMO");
+    assert_eq!(editor.settings().theme, Theme::Blue);
+
+    assert_eq!(editor.press(Key::Down), Some(Edit::Focus(Row::Sleep)));
+    assert_eq!(editor.value(Row::Sleep), "10 MIN");
+    assert_eq!(editor.press(Key::Right), Some(Edit::Value(Row::Sleep)));
+    assert_eq!(editor.value(Row::Sleep), "30 MIN");
+    assert_eq!(editor.press(Key::Right), Some(Edit::Value(Row::Sleep)));
+    assert_eq!(editor.value(Row::Sleep), "OFF");
+
+    // Up from the first line is the last one.
+    editor.press(Key::Up);
+    assert_eq!(editor.press(Key::Up), Some(Edit::Focus(Row::Activity)));
+    assert_eq!(editor.press(Key::Right), Some(Edit::Value(Row::Activity)));
+    assert_eq!(editor.value(Row::Activity), "HYPER");
+}
+
+#[test]
+fn the_brightness_stops_at_its_ends() {
+    use butterbot_controller::keys::Key;
+    use butterbot_controller::settings::{Edit, Editor, Row};
+
+    let mut editor = Editor::new(Settings::default());
+
+    editor.press(Key::Down);
+    editor.press(Key::Down);
+    assert_eq!(editor.focus(), Row::Brightness);
+    assert_eq!(editor.brightness_step(), 20);
+    assert_eq!(editor.press(Key::Right), None);
+    assert_eq!(editor.press(Key::Left), Some(Edit::Value(Row::Brightness)));
+    assert!((editor.settings().brightness - 0.95).abs() < 0.001);
+
+    for _ in 0..30 {
+        editor.press(Key::Left);
+    }
+
+    // Never dark: the screen stays readable.
+    assert_eq!(editor.brightness_step(), 2);
+    assert!((editor.settings().brightness - 0.1).abs() < 0.001);
+}
+
+#[test]
+fn the_robot_can_overrule_its_settings_on_screen() {
+    use butterbot_controller::settings::{Editor, Row};
+    use butterbot_protocol::{ActivityMode, BottomSensorMode, FrontSensorMode};
+
+    let mut editor = Editor::new(Settings::default());
+
+    editor.sync(butterbot_protocol::Settings {
+        front_sensor: FrontSensorMode::Off,
+        bottom_sensor: BottomSensorMode::On,
+        activity: ActivityMode::Chill,
+    });
+
+    assert_eq!(editor.value(Row::FrontSensor), "OFF");
+    assert_eq!(editor.value(Row::BottomSensor), "ON");
+    assert_eq!(editor.value(Row::Activity), "CHILL");
+    assert_eq!(editor.settings().robot().activity, ActivityMode::Chill);
+}

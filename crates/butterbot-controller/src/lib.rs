@@ -13,6 +13,7 @@ pub mod actions;
 pub mod assets;
 pub mod buttons;
 pub mod joystick;
+pub mod keys;
 pub mod link;
 pub mod settings;
 pub mod stage;

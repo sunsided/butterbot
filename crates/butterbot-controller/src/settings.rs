@@ -1,6 +1,7 @@
 //! The settings of the controller as it stores them, byte for byte as `Settings` of the
 //! C++ firmware does, so that either firmware reads what the other one stored.
 
+use crate::keys::Key;
 use butterbot_protocol::{ActivityMode, BottomSensorMode, FrontSensorMode};
 
 /// Namespace of the settings in non-volatile storage.
@@ -93,11 +94,11 @@ pub enum Timeout {
 impl Timeout {
     /// All timeouts, in the order of the settings screen.
     pub const ALL: [Self; 5] = [
+        Self::Off,
         Self::Minutes2,
         Self::Minutes5,
         Self::Minutes10,
         Self::Minutes30,
-        Self::Off,
     ];
 
     /// The time in seconds; `None` if the controller stays on.
@@ -157,14 +158,7 @@ impl Settings {
         stored[..4].copy_from_slice(&self.brightness.to_le_bytes());
         stored[4] = self.theme as u8;
         stored[5] = self.timeout as u8;
-        stored[6..9].copy_from_slice(
-            &butterbot_protocol::Settings {
-                front_sensor: self.front_sensor,
-                bottom_sensor: self.bottom_sensor,
-                activity: self.activity,
-            }
-            .encode(),
-        );
+        stored[6..9].copy_from_slice(&self.robot().encode());
 
         stored
     }
@@ -196,5 +190,220 @@ impl Settings {
                 .and_then(ActivityMode::from_wire)
                 .unwrap_or(new.activity),
         }
+    }
+}
+
+/// The steps of the brightness on the settings screen: the darkest, and the brightest,
+/// which is full brightness.
+const BRIGHTNESS_STEPS: core::ops::RangeInclusive<u8> = 2..=20;
+
+/// A line of the settings screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Row {
+    /// The colours and pictures.
+    Theme,
+    /// When the controller switches itself off.
+    Sleep,
+    /// The brightness of the screen.
+    Brightness,
+    /// The front distance sensor of the robot.
+    FrontSensor,
+    /// The bottom distance sensor of the robot.
+    BottomSensor,
+    /// How much the robot does on its own.
+    Activity,
+}
+
+impl Row {
+    /// All lines, from top to bottom.
+    pub const ALL: [Self; 6] = [
+        Self::Theme,
+        Self::Sleep,
+        Self::Brightness,
+        Self::FrontSensor,
+        Self::BottomSensor,
+        Self::Activity,
+    ];
+
+    /// The name of the line on screen.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Theme => "THEME",
+            Self::Sleep => "SLEEP",
+            Self::Brightness => "BRIGHTNESS",
+            Self::FrontSensor => "FRONT SENSOR",
+            Self::BottomSensor => "BOTTOM SENSOR",
+            Self::Activity => "ACTIVITY",
+        }
+    }
+}
+
+/// What a key changed on the settings screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edit {
+    /// Another line is in focus.
+    Focus(Row),
+    /// The setting of this line has another value.
+    Value(Row),
+}
+
+/// The neighbour of `current` in `all`, around the ends; the first one if `current` is
+/// not among them.
+fn neighbour<T: Copy + PartialEq>(all: &[T], current: T, forward: bool) -> T {
+    let at = all.iter().position(|&value| value == current).unwrap_or(0);
+    let step = if forward { 1 } else { all.len() - 1 };
+
+    all[(at + step) % all.len()]
+}
+
+/// The settings screen: the settings as they are being changed, and the line in focus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Editor {
+    /// The settings as changed so far.
+    settings: Settings,
+    /// The line in focus, as its place in [`Row::ALL`].
+    focus: usize,
+}
+
+impl Editor {
+    /// The screen for these settings, with the first line in focus.
+    #[must_use]
+    pub fn new(settings: Settings) -> Self {
+        Self { settings, focus: 0 }
+    }
+
+    /// The settings as changed so far.
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
+    /// The line in focus.
+    #[must_use]
+    pub fn focus(&self) -> Row {
+        Row::ALL[self.focus]
+    }
+
+    /// The brightness as a step of the bar on screen, 2 to 20.
+    #[must_use]
+    pub fn brightness_step(&self) -> u8 {
+        // 0 to 20 by the check on reading the settings.
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "see the comment above"
+        )]
+        let step = (self.settings.brightness * f32::from(*BRIGHTNESS_STEPS.end())).round() as u8;
+
+        step.clamp(*BRIGHTNESS_STEPS.start(), *BRIGHTNESS_STEPS.end())
+    }
+
+    /// The value of a line as the text on screen. The brightness has a bar instead, see
+    /// [`Editor::brightness_step`].
+    #[must_use]
+    pub fn value(&self, row: Row) -> &'static str {
+        match row {
+            Row::Theme => match self.settings.theme {
+                Theme::Main => "GREEN MACHINE",
+                Theme::Rose => "BOOGIE OOGIE",
+                Theme::Red => "COZY CORE",
+                Theme::Blue => "THE MEMO DEMO",
+            },
+            Row::Sleep => match self.settings.timeout {
+                Timeout::Off => "OFF",
+                Timeout::Minutes2 => "2 MIN",
+                Timeout::Minutes5 => "5 MIN",
+                Timeout::Minutes10 => "10 MIN",
+                Timeout::Minutes30 => "30 MIN",
+            },
+            Row::Brightness => "",
+            Row::FrontSensor => match self.settings.front_sensor {
+                FrontSensorMode::Off => "OFF",
+                FrontSensorMode::On => "ON",
+            },
+            Row::BottomSensor => match self.settings.bottom_sensor {
+                BottomSensorMode::Off => "OFF",
+                BottomSensorMode::Reduced => "REDUCED",
+                BottomSensorMode::On => "ON",
+            },
+            Row::Activity => match self.settings.activity {
+                ActivityMode::Off => "OFF",
+                ActivityMode::Chill => "CHILL",
+                ActivityMode::Active => "ACTIVE",
+                ActivityMode::Hyper => "HYPER",
+            },
+        }
+    }
+
+    /// Takes a key of the joystick: up and down move the focus, left and right change the
+    /// setting in focus. Both go around the ends, but for the brightness, which stops.
+    pub fn press(&mut self, key: Key) -> Option<Edit> {
+        let forward = match key {
+            Key::Up => {
+                self.focus = (self.focus + Row::ALL.len() - 1) % Row::ALL.len();
+                return Some(Edit::Focus(self.focus()));
+            }
+            Key::Down => {
+                self.focus = (self.focus + 1) % Row::ALL.len();
+                return Some(Edit::Focus(self.focus()));
+            }
+            Key::Left => false,
+            Key::Right => true,
+        };
+        let row = self.focus();
+        let settings = &mut self.settings;
+
+        match row {
+            Row::Theme => settings.theme = neighbour(&Theme::ALL, settings.theme, forward),
+            Row::Sleep => settings.timeout = neighbour(&Timeout::ALL, settings.timeout, forward),
+            Row::Brightness => {
+                let step = self.brightness_step();
+                let next = if forward { step + 1 } else { step - 1 };
+
+                if !BRIGHTNESS_STEPS.contains(&next) {
+                    return None;
+                }
+
+                self.settings.brightness = f32::from(next) / f32::from(*BRIGHTNESS_STEPS.end());
+            }
+            Row::FrontSensor => {
+                settings.front_sensor =
+                    neighbour(FrontSensorMode::ALL, settings.front_sensor, forward);
+            }
+            Row::BottomSensor => {
+                settings.bottom_sensor =
+                    neighbour(BottomSensorMode::ALL, settings.bottom_sensor, forward);
+            }
+            Row::Activity => {
+                settings.activity = neighbour(ActivityMode::ALL, settings.activity, forward);
+            }
+        }
+
+        Some(Edit::Value(row))
+    }
+
+    /// Takes the settings the robot says it has, in place of the ones on screen.
+    pub fn sync(&mut self, robot: butterbot_protocol::Settings) {
+        self.settings.take(robot);
+    }
+}
+
+impl Settings {
+    /// The settings of the robot among these, as the robot is told them.
+    #[must_use]
+    pub fn robot(&self) -> butterbot_protocol::Settings {
+        butterbot_protocol::Settings {
+            front_sensor: self.front_sensor,
+            bottom_sensor: self.bottom_sensor,
+            activity: self.activity,
+        }
+    }
+
+    /// Takes the settings the robot says it has.
+    pub fn take(&mut self, robot: butterbot_protocol::Settings) {
+        self.front_sensor = robot.front_sensor;
+        self.bottom_sensor = robot.bottom_sensor;
+        self.activity = robot.activity;
     }
 }

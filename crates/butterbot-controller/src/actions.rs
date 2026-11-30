@@ -3,21 +3,11 @@
 
 //!
 //! On screen the list starts with an entry for the settings; [`Menu`] counts it as
-//! number 0 and moves through the list with the joystick, as the keypad of LVGL does in
-//! the C++ firmware (`JoystickInputLVGL`).
+//! number 0 and moves through the list with the keys of the joystick.
 
+use crate::keys::{Key, Keys};
 use butterbot_protocol::{Command, Drive, Scenario};
 use butterbot_voice::activations::ACTIVATIONS;
-
-/// How far the joystick has to be pushed to move through the list, of 100.
-const PUSHED: i8 = 40;
-
-/// How long the joystick has to be held before the list moves on by itself, in ms: the
-/// long press of the C++ firmware and one repeat.
-const REPEAT_AFTER_MS: u32 = 450;
-
-/// How fast the list moves on while the joystick is held, in ms per entry.
-const REPEAT_EVERY_MS: u32 = 100;
 
 /// One entry of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,22 +124,13 @@ pub enum Choice {
     Entry(Entry),
 }
 
-/// The joystick held up or down.
-#[derive(Debug, Clone, Copy)]
-struct Held {
-    /// Towards the start of the list.
-    up: bool,
-    /// When the list is to move on by itself, in ms.
-    next_ms: u32,
-}
-
 /// Moves through the list on screen with the joystick.
 #[derive(Debug, Clone)]
 pub struct Menu {
     /// The entry in focus; 0 is the settings, the others are [`ENTRIES`] from 1.
     index: usize,
-    /// The joystick, while it is held up or down.
-    held: Option<Held>,
+    /// The joystick as keys.
+    keys: Keys,
 }
 
 impl Menu {
@@ -161,7 +142,7 @@ impl Menu {
     pub fn new(index: usize) -> Self {
         Self {
             index: index.min(Self::LEN - 1),
-            held: None,
+            keys: Keys::default(),
         }
     }
 
@@ -186,37 +167,10 @@ impl Menu {
     /// A push up or down moves by one entry, around the ends; held, the list moves on by
     /// itself. A joystick pushed sideways moves nothing.
     pub fn steer(&mut self, position: Drive, now_ms: u32) -> Option<usize> {
-        let sideways = position.x >= PUSHED || position.x <= -PUSHED;
-        let up = match position.y {
-            _ if sideways => None,
-            y if y >= PUSHED => Some(true),
-            y if y <= -PUSHED => Some(false),
-            _ => None,
-        };
-        let Some(up) = up else {
-            self.held = None;
-            return None;
-        };
-        let wait_ms = match self.held {
-            // A full turn of the clock later is "not yet".
-            Some(held) if held.up == up => {
-                if now_ms.wrapping_sub(held.next_ms) > u32::MAX / 2 {
-                    return None;
-                }
-
-                REPEAT_EVERY_MS
-            }
-            _ => REPEAT_AFTER_MS,
-        };
-
-        self.held = Some(Held {
-            up,
-            next_ms: now_ms.wrapping_add(wait_ms),
-        });
-        self.index = if up {
-            (self.index + Self::LEN - 1) % Self::LEN
-        } else {
-            (self.index + 1) % Self::LEN
+        self.index = match self.keys.read(position, now_ms)? {
+            Key::Up => (self.index + Self::LEN - 1) % Self::LEN,
+            Key::Down => (self.index + 1) % Self::LEN,
+            Key::Left | Key::Right => return None,
         };
 
         Some(self.index)
