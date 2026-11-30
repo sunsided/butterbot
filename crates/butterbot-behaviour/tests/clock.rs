@@ -73,3 +73,27 @@ fn weekday_and_day_of_year_follow_the_calendar() {
     assert_eq!(of(2025, 3, 1), (6, 59)); // a Saturday
     assert_eq!(of(2000, 3, 1), (3, 60)); // a Wednesday, leap century
 }
+
+#[test]
+fn unix_time_becomes_a_date() {
+    let at = |seconds| Time::from_unix(seconds).unwrap();
+
+    assert_eq!(at(15 * 3_600 + 4 * 60 + 5), (on(1970, 1, 1), 4));
+    // 29 February 2024, 23:59:59, a Thursday.
+    let (leap, weekday) = at(1_709_251_199);
+    assert_eq!((leap.year, leap.month, leap.day), (2024, 2, 29));
+    assert_eq!(
+        (leap.hour, leap.minute, leap.second, weekday),
+        (23, 59, 59, 4)
+    );
+    // 1 March 2024, 00:00:00, a Friday.
+    assert_eq!(at(1_709_251_200).0.day, 1);
+    assert_eq!(at(1_709_251_200).1, 5);
+    // 30 November 2026, a Monday.
+    let (today, weekday) = at(1_796_040_000);
+    assert_eq!(
+        (today.year, today.month, today.day, weekday),
+        (2026, 11, 30, 1)
+    );
+    assert_eq!(Time::from_unix(-1), None);
+}

@@ -26,6 +26,48 @@ const FIRST_SET_YEAR: u16 = 2024;
 pub const MESSAGE_LEN: usize = 40;
 
 impl Time {
+    /// The date and time for seconds since 1970, with the day of the week (0 is Sunday).
+    /// `None` for a time before 1970 or after the year 9999.
+    #[must_use]
+    pub fn from_unix(seconds: i64) -> Option<(Self, u8)> {
+        let days = u32::try_from(seconds.div_euclid(86_400)).ok()?;
+        let of_day = u32::try_from(seconds.rem_euclid(86_400)).ok()?;
+
+        // Days to a date after Howard Hinnant's `civil_from_days`, with years that
+        // start in March so the leap day is the last one.
+        let shifted = days + 719_468;
+        let era = shifted / 146_097;
+        let day_of_era = shifted % 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let shifted_month = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+        let month = if shifted_month < 10 {
+            shifted_month + 3
+        } else {
+            shifted_month - 9
+        };
+        let year = year_of_era + era * 400 + u32::from(month <= 2);
+
+        if year > 9_999 {
+            return None;
+        }
+
+        let small = |number: u32| u8::try_from(number).ok();
+        let time = Self {
+            year: u16::try_from(year).ok()?,
+            month: small(month)?,
+            day: small(day)?,
+            hour: small(of_day / 3_600)?,
+            minute: small(of_day / 60 % 60)?,
+            second: small(of_day % 60)?,
+        };
+
+        // 1 January 1970 was a Thursday.
+        Some((time, small((days + 4) % 7)?))
+    }
+
     /// Whether the clock was set.
     #[must_use]
     pub fn is_set(self) -> bool {

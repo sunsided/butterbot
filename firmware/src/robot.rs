@@ -42,7 +42,7 @@ use crate::settings::Store;
 use crate::station::Station;
 use crate::voice::microphones::Microphones;
 use crate::voice::{Heard, Listener};
-use bm8563::Bm8563;
+use bm8563::{Bm8563, DateTime};
 use butterbot_behaviour::alarm;
 use butterbot_behaviour::battery::{Charge, Level, Remark, ShutdownReason, status_message};
 use butterbot_behaviour::button::{Action as ButtonAction, Button};
@@ -61,6 +61,8 @@ use butterbot_behaviour::motion::{Motion, Pose};
 use butterbot_behaviour::poke::Pokes;
 use butterbot_behaviour::seek::{self, Summon};
 use butterbot_behaviour::settings;
+use butterbot_phone::reading::{self, Step};
+use butterbot_phone::{Effect, MediaState, Phone, Request as PhoneRequest};
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{
     Action, ActivityMode, BottomSensorMode, Command, Drive, Idle, Message, Network, Rc, Scenario,
@@ -69,7 +71,7 @@ use butterbot_protocol::{
 use butterbot_vision::face::largest;
 use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
-use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
+use butterbot_voice::fuzzy::{DEFAULT_THRESHOLD, Phrase as FuzzyPhrase};
 use butterbot_voice::phones;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::TickType;
@@ -460,6 +462,8 @@ pub struct Robot {
     accelerometer: Sc7a20<BusDevice>,
     /// The learned remote-control commands.
     remotes: Remotes,
+    /// What the app on the phone told: notifications and what plays.
+    phone: Phone,
     /// The sensor of the gas module.
     gas: battery::GasSensor,
     /// When a gas module plugged in for the first time counts as set up.
@@ -536,6 +540,7 @@ impl Robot {
             ground: parts.ground,
             accelerometer: parts.accelerometer,
             remotes: parts.remotes,
+            phone: Phone::default(),
             gas: parts.gas,
             gas_ready_at: None,
             battery: parts.battery,
@@ -769,8 +774,11 @@ impl Robot {
                 self.tell_mute();
             }
             // Never the bytes of the phone: they can carry the text of notifications.
-            (_, Event::PhoneData(bytes)) => {
-                log::info!("link: {} bytes from the phone", bytes.len());
+            (_, Event::PhoneData(bytes)) => self.on_phone_data(bytes),
+            (_, Event::Disconnected(Channel::Phone)) => {
+                if self.phone.disconnect() {
+                    self.phone_changed(false);
+                }
             }
             (state, other) => log::info!("{state:?}, not handled: {other:?}"),
         }
@@ -2073,6 +2081,225 @@ impl Robot {
         }
     }
 
+    /// Takes bytes of the app on the phone and does what they ask for. The bytes and the
+    /// texts in them are never logged: they are private.
+    fn on_phone_data(&mut self, bytes: &[u8]) {
+        for effect in self.phone.receive(bytes) {
+            log::info!("phone: {effect:?}");
+
+            match effect {
+                Effect::Send(request) => self.ask_phone(request),
+                Effect::Connected => self.phone_changed(true),
+                Effect::Time {
+                    timestamp,
+                    offset_minutes,
+                } => self.set_clock(timestamp, offset_minutes),
+            }
+        }
+    }
+
+    /// Sends a line to the app on the phone.
+    fn ask_phone(&self, request: PhoneRequest) {
+        if let Err(error) = self.link.send_to_phone(request.line().as_bytes()) {
+            log::warn!("phone not asked for {request:?}: {error}");
+        }
+    }
+
+    /// Tells the controller that the phone came or went, and says so if the robot is
+    /// idle. After `PhoneConnEventRoutine` of the C++ firmware.
+    fn phone_changed(&mut self, connected: bool) {
+        let phrase = if connected {
+            Phrase::PhoneConnected
+        } else {
+            Phrase::PhoneDisconnected
+        };
+
+        log::info!(
+            "phone {}; {} bytes of internal RAM free",
+            if connected { "connected" } else { "gone" },
+            free_internal()
+        );
+
+        // shortcut: said only while idle, a routine that runs is not disturbed; queue the
+        // remark if it is missed too often.
+        if self.state == State::Idle
+            && let Some((number, text)) = self.wording(phrase)
+        {
+            self.tell(
+                Action::Idle(Idle::PhoneConnect),
+                &[number, u8::from(connected)],
+            );
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Sets the clock to the time of the phone: seconds since 1970 in UTC, and the offset
+    /// of its time zone in minutes. The clock keeps local time.
+    fn set_clock(&mut self, timestamp: i64, offset_minutes: i32) {
+        let local = timestamp + i64::from(offset_minutes) * 60;
+        let Some((time, weekday)) = clock::Time::from_unix(local).filter(|_| timestamp != 0) else {
+            return;
+        };
+
+        let written = self.clock.write_datetime(&DateTime {
+            year: time.year,
+            month: time.month,
+            day: time.day,
+            weekday,
+            hours: time.hour,
+            minutes: time.minute,
+            seconds: time.second,
+        });
+
+        match written {
+            Ok(()) => log::info!("clock set by the phone: {time:?}"),
+            Err(error) => log::error!("cannot set the clock: {error:?}"),
+        }
+    }
+
+    /// Runs a voice command about the phone, or says that no phone is connected.
+    fn phone_routine(&mut self, scenario: Scenario) {
+        if !self.phone.is_connected() {
+            if let Some((number, text)) = self.wording(Phrase::PhoneNotConnected) {
+                self.tell(Action::Scenario(Scenario::PhoneNotConnected), &[number]);
+                self.play([Sound::Speech(text.into())]);
+            }
+
+            return;
+        }
+
+        let (request, phrase) = match scenario {
+            Scenario::PhoneListNotifs => return self.read_notifications(),
+            Scenario::PhoneWhatsPlaying => return self.whats_playing(),
+            Scenario::PhoneNextSong => (PhoneRequest::MediaNext, Phrase::PhoneNextTrack),
+            Scenario::PhonePrevSong => (PhoneRequest::MediaPrevious, Phrase::PhonePrevTrack),
+            Scenario::PhonePlayMusic => (PhoneRequest::MediaPlay, Phrase::PhonePlayMusic),
+            _ => (PhoneRequest::MediaPause, Phrase::PhoneStopMusic),
+        };
+
+        self.ask_phone(request);
+
+        // While a track plays, the first step back only goes to its start.
+        if request == PhoneRequest::MediaPrevious && self.phone.media_state() == MediaState::Playing
+        {
+            self.ask_phone(request);
+        }
+
+        if let Some((number, text)) = self.wording(phrase) {
+            self.tell(Action::Scenario(scenario), &[number]);
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Says what the phone plays, or that it plays nothing. After `WhatsPlayingRoutine`
+    /// of the C++ firmware.
+    fn whats_playing(&mut self) {
+        let stopped = self.phone.media_state() == MediaState::Stopped;
+        let phrase = if stopped {
+            Phrase::PhoneNotPlaying
+        } else {
+            Phrase::PhonePlaying
+        };
+        let Some((number, text)) = self.wording(phrase) else {
+            return;
+        };
+
+        let media = self.phone.media();
+        let text = if stopped {
+            text.to_owned()
+        } else {
+            reading::playing(media)
+        };
+
+        self.tell(
+            Action::Scenario(Scenario::PhoneWhatsPlaying),
+            &reading::playing_message(number, media),
+        );
+        self.play([Sound::Speech(text)]);
+    }
+
+    /// Reads the notifications of the phone aloud, and asks after every fifth whether to
+    /// go on. After `ListNotificationsRoutine` of the C++ firmware.
+    fn read_notifications(&mut self) {
+        let tell = |robot: &Self, step: Step, wording: u8, count: usize, remaining: usize| {
+            robot.tell(
+                Action::Scenario(Scenario::PhoneListNotifs),
+                &step.message(wording, count, remaining),
+            );
+        };
+
+        let texts: Vec<String> = reading::worth_reading(self.phone.notifications())
+            .into_iter()
+            .map(reading::spoken)
+            .collect();
+        let count = texts.len();
+
+        log::info!("reading {count} notifications");
+
+        if count == 0 {
+            tell(self, Step::None, 0, 0, 0);
+            self.say(Phrase::PhoneNoNotifs);
+            return;
+        }
+
+        let wording = self
+            .wording(Phrase::PhoneNotifCount)
+            .map_or(0, |(number, _)| number);
+
+        tell(self, Step::Count, wording, count, count);
+        self.play([Sound::Speech(reading::count(count))]);
+
+        for (index, text) in texts.into_iter().enumerate() {
+            let remaining = count - index - 1;
+
+            tell(self, Step::Reading, 0, count, remaining);
+            self.play([Sound::Speech(text)]);
+
+            if remaining > 0
+                && (index + 1) % reading::ASK_EVERY == 0
+                && !self.wants_more(count, remaining)
+            {
+                break;
+            }
+        }
+
+        tell(self, Step::Done, 0, count, 0);
+        self.say(Phrase::PhoneAllRead);
+    }
+
+    /// Asks whether to read the remaining notifications, and returns whether the user
+    /// said yes.
+    fn wants_more(&mut self, count: usize, remaining: usize) -> bool {
+        let Some((number, text)) = self.wording(Phrase::PhoneAskContinue) else {
+            return true;
+        };
+
+        self.tell(
+            Action::Scenario(Scenario::PhoneListNotifs),
+            &Step::AskContinue.message(number, count, remaining),
+        );
+        self.play([Sound::Speech(fill(text, &[&remaining]))]);
+
+        let words = reading::YES_NO.map(|(text, phonemes)| {
+            let phrase = FuzzyPhrase {
+                phonemes,
+                core: Some(phonemes),
+                threshold: DEFAULT_THRESHOLD,
+            };
+
+            (text, phrase)
+        });
+
+        match self.ask_voice(Request::Words(words.into())) {
+            Some(Answer::Command(Heard::Command { index: 0, .. })) => true,
+            Some(Answer::Command(Heard::Abort)) => {
+                self.say(Phrase::ListenAbort);
+                false
+            }
+            _ => false,
+        }
+    }
+
     /// Forgets all remote commands.
     fn forget_remotes(&mut self) {
         let empty = self.remotes.names().next().is_none();
@@ -2426,6 +2653,12 @@ impl Robot {
             Scenario::IrForget => return self.forget_remote(),
             Scenario::IrForgetAll => return self.forget_remotes(),
             Scenario::IrList => return self.list_remotes(),
+            Scenario::PhoneListNotifs
+            | Scenario::PhoneWhatsPlaying
+            | Scenario::PhoneNextSong
+            | Scenario::PhonePrevSong
+            | Scenario::PhonePlayMusic
+            | Scenario::PhoneStopMusic => return self.phone_routine(scenario),
             Scenario::IntruderDetectionOn => return self.arm_alarm(scenario, true),
             Scenario::IntruderDetectionOff => return self.arm_alarm(scenario, false),
             Scenario::TempHumModule => return self.climate(),

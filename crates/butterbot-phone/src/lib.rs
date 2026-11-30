@@ -12,6 +12,8 @@
 //!
 //! - [`Framer`] cuts the received bytes into lines.
 //! - [`Message`] is what the app tells the robot, [`Request`] what the robot tells the app.
+//! - [`Phone`] keeps what the app told: notifications and what plays.
+//! - [`reading`] turns that into what the robot says.
 //!
 //! Ported from the firmware of `CircuitMess` (MIT, Copyright (c) 2026 `CircuitMess` d.o.o.); the
 //! notice is in `LICENSE-CircuitMess.md` at the root of the repository.
@@ -20,9 +22,12 @@
 
 mod frame;
 mod message;
+mod phone;
+pub mod reading;
 
 pub use frame::{Framer, frame_end, split_fields};
 pub use message::{Category, MediaInfo, MediaState, Message, Notification, Request};
+pub use phone::{Effect, MAX_NOTIFICATIONS, Phone};
 
 /// Version of the protocol this crate speaks. The app has to name the same one.
 pub const PROTOCOL_VERSION: &str = "1";
