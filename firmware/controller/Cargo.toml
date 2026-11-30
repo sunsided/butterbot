@@ -1,0 +1,38 @@
+[package]
+name = "butterbot-controller-firmware"
+description = "Rust firmware for the controller of the CircuitMess ButterBot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Not a member of the host workspace: different target and toolchain.
+[workspace]
+
+[dependencies]
+esp-idf-svc = "0.54.2"
+log = "0.4"
+
+[build-dependencies]
+embuild = { version = "0.33.7", features = ["espidf"] }
+
+[profile.dev]
+# The app partition holds 2900 KB; unoptimized code does not fit.
+opt-level = "s"
+
+[profile.release]
+opt-level = "s"
+
+# The user interface library of the C++ firmware, same version.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "lvgl/lvgl", version = "9.2.0" }
+bindings_header = "src/lvgl_bindings.h"
+bindings_module = "lvgl"
+
+# Same rules as the host workspace, except that FFI needs `unsafe`.
+[lints.rust]
+missing_docs = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_docs_in_private_items = "warn"
+mod_module_files = "deny"

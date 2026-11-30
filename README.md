@@ -19,6 +19,7 @@ firmware yet.
 |---|---|
 | [`crates/`](crates) | Register maps and drivers for the board's I²C chips (`no_std`), plus the hardware-free parts of the firmware: audio decoding and effects, voice command table and matching. Tested on the host. |
 | [`firmware/robot/`](firmware/robot) | The robot firmware: Rust `std` on ESP-IDF v5.5.3 for the ESP32-S3. |
+| [`firmware/controller/`](firmware/controller) | The firmware of the controller, the handheld remote of the robot: just begun. So far it only proves that Bluetooth, the Wi-Fi access point and the LVGL user interface library fit the 2900 KB app partition together (they take 55 %). Ported from the [controller firmware][upstream-ctrl] of CircuitMess. |
 | [`docs/hardware/`](docs/hardware) | The schematics of the robot and its modules, by CircuitMess, mirrored unchanged. Not covered by the licences of this repository. |
 | [`FIRMWARE.md`](FIRMWARE.md) | The stock firmware images read from the robot, pinned by SHA-256. |
 | [`Taskfile.dist.yaml`](Taskfile.dist.yaml) | Build, test and flash commands for [Task]. |
@@ -202,6 +203,7 @@ firmware is at [CircuitMess/ButterBot-Firmware-Public][upstream].
 
 [CircuitMess ButterBot]: https://circuitmess.com
 [upstream]: https://github.com/CircuitMess/ButterBot-Firmware-Public
+[upstream-ctrl]: https://github.com/CircuitMess/ButterBotCtrl-Firmware-Public
 [Task]: https://taskfile.dev
 [`hardware-registers`]: https://crates.io/crates/hardware-registers
 [`tca9555-registers`]: https://crates.io/crates/tca9555-registers

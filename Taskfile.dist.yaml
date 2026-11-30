@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  # Serial port of the robot, e.g. `task robot:backup NAME=butterbot PORT=/dev/ttyACM0`.
+  # Serial port of the board, e.g. `task robot:backup NAME=butterbot PORT=/dev/ttyUSB0`.
   # Without it, espflash picks or asks.
   PORT: '{{ .PORT | default "" }}'
   PORT_FLAG: '{{ if .PORT }}--port {{ .PORT }}{{ end }}'
@@ -28,11 +28,12 @@ tasks:
       - cargo test --workspace {{.CLI_ARGS}}
 
   fmt:
-    desc: Format the crates and the robot firmware
+    desc: Format the crates and both firmwares
     aliases: [format]
     cmds:
       - cargo fmt --all
       - cargo fmt --manifest-path firmware/robot/Cargo.toml
+      - cargo fmt --manifest-path firmware/controller/Cargo.toml
 
   lint:
     desc: Run clippy on the chip crates, warnings are errors
@@ -62,15 +63,47 @@ tasks:
     cmds:
       - cargo build {{ if .FEATURES }}--features {{ .FEATURES }}{{ end }} {{.CLI_ARGS}}
 
+  controller:build:
+    desc: Build the controller firmware for the ESP32-S3 (first run downloads ESP-IDF)
+    dir: firmware/controller
+    preconditions:
+      - sh: rustup toolchain list | grep -q '^esp'
+        msg: "esp toolchain not found — cargo install espup && espup install"
+      - sh: command -v ldproxy
+        msg: "ldproxy not found — cargo install ldproxy"
+    cmds:
+      - cargo build {{.CLI_ARGS}}
+
   robot:backup:
     desc: "Read the whole flash of the connected board into backups/ (NAME=butterbot)"
+    summary: |
+      See board:backup; NAME=butterbot marks the image as one of the robot.
+    requires:
+      vars: [NAME]
+    cmds:
+      - task: board:backup
+        vars: {NAME: '{{.NAME}}'}
+
+  controller:backup:
+    desc: Read the whole flash of the connected controller into backups/
+    summary: |
+      See board:backup. Connect the controller alone before you run this: the image is
+      stored as one of the controller, and that unlocks flashing the board it came from.
+    prompt: "Is the connected board the controller of the ButterBot, and nothing else?"
+    cmds:
+      - task: board:backup
+        vars: {NAME: controller}
+
+  board:backup:
+    internal: true
     summary: |
       Reads the complete flash of the connected ESP board into
         backups/<NAME>-<mac>/<timestamp>.bin
       and writes a SHA-256 next to it. Nothing is written to the board.
 
       NAME says what the board is. Only backups named "butterbot" unlock flashing and
-      restoring, so a dump of another board (NAME=alvik) never makes that board a target.
+      restoring the robot firmware, and only backups named "controller" the controller
+      firmware, so a dump of another board (NAME=alvik) never makes that board a target.
 
       The image contains everything on the flash, including Wi-Fi credentials and
       Bluetooth bonds. backups/ is gitignored; keep it that way.
@@ -84,9 +117,17 @@ tasks:
     cmds:
       - |
         set -eu
-        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1; size=$2
         dir={{.BACKUPS}}/{{.NAME}}-$mac
+        # A board has one name: a robot must never be stored as a controller, or the
+        # other way round, because the name decides which firmware may be written.
+        for other in {{.BACKUPS}}/*-$mac; do
+          if [ -d "$other" ] && [ "$other" != "$dir" ]; then
+            echo "refusing: board $mac is already known as $(basename "$other")" >&2
+            exit 1
+          fi
+        done
         file=$dir/$(date +%Y%m%d-%H%M%S).bin
         mkdir -p "$dir"
         echo "reading $size bytes from $mac into $file"
@@ -98,23 +139,37 @@ tasks:
 
   robot:guard:
     desc: Check that the connected board is a ButterBot with a backup
+    cmds:
+      - task: board:guard
+        vars: {NAME: butterbot}
+
+  controller:guard:
+    desc: Check that the connected board is a controller with a backup
+    cmds:
+      - task: board:guard
+        vars: {NAME: controller}
+
+  board:guard:
+    internal: true
     summary: |
-      Fails unless backups/butterbot-<mac>/ holds a complete image of the connected board.
+      Fails unless backups/<NAME>-<mac>/ holds a complete image of the connected board.
       Every task that writes to the flash runs this first.
+    requires:
+      vars: [NAME]
     preconditions:
       - sh: command -v espflash
         msg: "espflash not found — cargo install espflash"
     cmds:
       - |
         set -eu
-        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1
-        if ! ls {{.BACKUPS}}/butterbot-$mac/*.bin >/dev/null 2>&1; then
-          echo "refusing: no backup for board $mac in {{.BACKUPS}}/butterbot-$mac/" >&2
-          echo "if this board is the ButterBot, run: task robot:backup NAME=butterbot" >&2
+        if ! ls {{.BACKUPS}}/{{.NAME}}-$mac/*.bin >/dev/null 2>&1; then
+          echo "refusing: no backup for board $mac in {{.BACKUPS}}/{{.NAME}}-$mac/" >&2
+          echo "if this board is the {{.NAME}}, back it up first; see task --list" >&2
           exit 1
         fi
-        echo "board $mac is a backed-up ButterBot"
+        echo "board $mac is a backed-up {{.NAME}}"
 
   robot:restore:
     desc: Write the newest backup of the connected ButterBot back to its flash
@@ -123,7 +178,7 @@ tasks:
       - task: robot:guard
       - |
         set -eu
-        set -- $(firmware/robot/tools/device-info.sh {{.PORT_FLAG}})
+        set -- $(firmware/tools/device-info.sh {{.PORT_FLAG}})
         mac=$1
         file=$(ls {{.BACKUPS}}/butterbot-$mac/*.bin | sort | tail -1)
         (cd "$(dirname "$file")" && sha256sum -c "$(basename "$file").sha256")
@@ -155,5 +210,6 @@ tasks:
 
   robot:monitor:
     desc: Show the log output of the connected board
+    aliases: [controller:monitor]
     cmds:
       - espflash monitor {{.PORT_FLAG}} {{.CLI_ARGS}}

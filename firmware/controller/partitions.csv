@@ -1,0 +1,9 @@
+# Partition layout of the stock controller firmware v1.0.1.
+# The offsets are what ESP-IDF computes from the sizes; they are spelled out because
+# espflash cannot parse a table without them. They match the table read from a
+# controller on 2026-11-30.
+# Name,  Type, SubType, Offset,  Size
+nvs, data, nvs, 0x9000, 0x6000
+phy_init, data, phy, 0xf000, 0x1000
+factory, app, factory, 0x10000, 2900k
+storage, data, spiffs, 0x2e5000, 1000k
