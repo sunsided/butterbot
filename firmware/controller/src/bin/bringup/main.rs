@@ -12,31 +12,17 @@
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::Level;
-use butterbot_controller::joystick::{Joystick, SAMPLE_MS};
-use butterbot_controller_firmware::battery;
-use butterbot_controller_firmware::config;
-use butterbot_controller_firmware::display::Panel;
-use butterbot_controller_firmware::lights::{Light, Lights, Pins};
+use butterbot_controller::joystick::SAMPLE_MS;
+use butterbot_controller_firmware::board::{Board, Button};
+use butterbot_controller_firmware::lights::{Light, Lights};
 use butterbot_controller_firmware::power;
 use butterbot_controller_firmware::screen::Screen;
-use esp_idf_svc::hal::adc::attenuation::{DB_2_5, DB_12};
-use esp_idf_svc::hal::adc::oneshot::config::{AdcChannelConfig, Calibration};
-use esp_idf_svc::hal::adc::oneshot::{AdcChannelDriver, AdcDriver};
 use esp_idf_svc::hal::delay::FreeRtos;
-use esp_idf_svc::hal::gpio::{Input, PinDriver, Pull};
+use esp_idf_svc::hal::gpio::{Input, PinDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::sys::{self, EspError, lvgl};
 use std::error::Error;
 use std::ffi::CString;
-
-/// The light each button switches, in the order of the buttons.
-const LIT: [Light; 5] = [
-    Light::BigGreen,
-    Light::Wifi,
-    Light::Power,
-    Light::BatteryLow,
-    Light::Backlight,
-];
 
 /// Every how many readings of the joystick the battery is read: every 200 ms.
 const BATTERY_EVERY: u32 = 10;
@@ -45,97 +31,39 @@ fn main() -> Result<(), Box<dyn Error>> {
     sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
 
-    let peripherals = Peripherals::take()?;
-    let pins = peripherals.pins;
-
-    // The battery first: an empty one must not start the display.
-    let adc = AdcDriver::new(peripherals.adc1)?;
-    let calibrated = AdcChannelConfig {
-        attenuation: DB_2_5,
-        calibration: Calibration::Curve,
-        ..AdcChannelConfig::default()
-    };
-    let mut battery_input = AdcChannelDriver::new(&adc, pins.gpio6, &calibrated)?;
-    let mut reference = PinDriver::output(pins.gpio19)?;
-    let mut gauge = battery::start(&mut || battery_input.read(), &mut reference)?;
-
-    let mut lights = Lights::new(Pins {
-        timer: peripherals.ledc.timer0,
-        channels: (
-            peripherals.ledc.channel0,
-            peripherals.ledc.channel1,
-            peripherals.ledc.channel2,
-            peripherals.ledc.channel3,
-            peripherals.ledc.channel4,
-        ),
-        big_green: pins.gpio46,
-        wifi: pins.gpio7,
-        power: pins.gpio8,
-        battery_low: pins.gpio9,
-        backlight: pins.gpio45,
-    })?;
-
-    if gauge.level() == Level::Critical {
-        log::error!("battery empty, switching off");
-        power::shutdown(&mut lights);
-    }
-
-    lights.set(Light::Power, 1.0)?;
-
-    let panel = Panel::open(
-        peripherals.spi2,
-        pins.gpio14,
-        pins.gpio15,
-        PinDriver::output(pins.gpio16)?,
-        PinDriver::output(pins.gpio17)?,
-    )?;
-    let mut screen = Screen::start(panel);
-
-    lights.set(Light::Backlight, 1.0)?;
-
+    let Board {
+        mut lights,
+        mut screen,
+        mut battery,
+        mut stick,
+        buttons,
+        modem: _,
+    } = Board::start(Peripherals::take()?)?;
     let label = yellow_label(&screen);
-
-    let raw = AdcChannelConfig {
-        attenuation: DB_12,
-        ..AdcChannelConfig::default()
-    };
-    let mut horizontal = AdcChannelDriver::new(&adc, pins.gpio5, &raw)?;
-    let mut vertical = AdcChannelDriver::new(&adc, pins.gpio4, &raw)?;
-    let mut joystick = Joystick::new(config::JOYSTICK_HORIZONTAL, config::JOYSTICK_VERTICAL);
-
-    // Pressed is low. In the order of `LIT`.
-    let buttons = [
-        ("poke", PinDriver::input(pins.gpio11, Pull::Up)?),
-        ("summon", PinDriver::input(pins.gpio13, Pull::Up)?),
-        ("override", PinDriver::input(pins.gpio10, Pull::Up)?),
-        ("shut up", PinDriver::input(pins.gpio18, Pull::Up)?),
-        ("joystick", PinDriver::input(pins.gpio21, Pull::Up)?),
-    ];
     let mut percent = 0.0;
     let mut shown = String::new();
     let mut round = 0_u32;
 
     loop {
-        let position = joystick.read(adc.read_raw(&mut horizontal)?, adc.read_raw(&mut vertical)?);
+        let position = stick.read()?;
 
         if round.is_multiple_of(BATTERY_EVERY) {
-            percent = gauge.read(f32::from(battery_input.read()?), false);
+            percent = battery.read()?;
 
-            if gauge.level() == Level::Critical {
+            if battery.level() == Level::Critical {
                 log::error!("battery empty, switching off");
                 power::shutdown(&mut lights);
             }
         }
 
         let pressed = switch_lights(&buttons, &mut lights)?;
-
         // The smoothed readings, for the travel of the stick in the build settings.
-        let (h, v) = joystick.smoothed().unwrap_or_default();
+        let (h, v) = stick.smoothed();
         let text = format!(
             "x {:4}  y {:4}\nh {h:4.0}  v {v:4.0}\nbattery {percent:.0} %\n{:?}\n{}",
             position.x,
             position.y,
-            gauge.level(),
+            battery.level(),
             pressed.join("\n")
         );
 
@@ -171,24 +99,36 @@ fn yellow_label(_screen: &Screen) -> *mut lvgl::lv_obj_t {
     }
 }
 
+/// The light a button switches.
+fn light_of(button: Button) -> Light {
+    match button {
+        Button::ManualOverride => Light::Power,
+        Button::Poke => Light::BigGreen,
+        Button::ShutUp => Light::BatteryLow,
+        Button::Summon => Light::Wifi,
+        Button::Joystick => Light::Backlight,
+    }
+}
+
 /// Sets every light as its button says and returns the names of the buttons that are down.
 /// The power light and the backlight are on unless their button is down; the backlight is
 /// only dimmed then.
 fn switch_lights(
-    buttons: &[(&'static str, PinDriver<'static, Input>); 5],
+    buttons: &[PinDriver<'static, Input>; 5],
     lights: &mut Lights,
-) -> Result<Vec<&'static str>, EspError> {
+) -> Result<Vec<String>, EspError> {
     let mut pressed = Vec::new();
 
-    for ((name, button), light) in buttons.iter().zip(LIT) {
-        let down = button.is_low();
+    for (pin, button) in buttons.iter().zip(Button::ALL) {
+        let light = light_of(button);
+        let down = pin.is_low();
         let on = down != matches!(light, Light::Power | Light::Backlight);
         let dimmed = if light == Light::Backlight { 0.2 } else { 0.0 };
 
         lights.set(light, if on { 1.0 } else { dimmed })?;
 
         if down {
-            pressed.push(*name);
+            pressed.push(format!("{button:?}"));
         }
     }
 

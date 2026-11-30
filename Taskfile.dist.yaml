@@ -223,7 +223,7 @@ tasks:
         espflash write-bin {{.PORT_FLAG}} --baud {{.BAUD}} 0x0 "$file"
 
   controller:flash:
-    desc: "Build the controller firmware and write only its app image to the connected controller (BIN=bringup)"
+    desc: "Build the controller firmware and write only its app image to the connected controller (BIN=bringup|controller)"
     summary: |
       Writes the app image to the factory partition at 0x10000 and nothing else. The stock
       bootloader (it switches on the battery reference), the partition table, NVS with the
@@ -236,7 +236,7 @@ tasks:
     requires:
       vars:
         - name: BIN
-          enum: [bringup]
+          enum: [bringup, controller]
     vars:
       ELF: firmware/controller/target/xtensa-esp32s3-espidf/debug/{{.BIN}}
       IMAGE: firmware/controller/target/{{.BIN}}.bin
