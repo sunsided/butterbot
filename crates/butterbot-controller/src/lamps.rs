@@ -12,19 +12,25 @@
 /// Brightness of the small lights when on, from 0 to 1.
 pub const DIM: f32 = 0.1;
 
-/// Brightness of the big green light when on, from 0 to 1. The C++ firmware uses a
-/// quarter, which is hard to see in blinks of a twentieth of a second.
+/// Brightness of the big green light when on, from 0 to 1. A quarter in the C++
+/// firmware.
 pub const GREEN: f32 = 1.0;
 
 /// Every how long the big green light blinks three times while the controller looks for
 /// the robot, in ms.
 const TRIPLE_EVERY_MS: u32 = 1_000;
 
-/// How long the three blinks take together, in ms.
-const TRIPLE_FOR_MS: u32 = 250;
+/// How long the three blinks take together, in ms. 250 in the C++ firmware, with blinks
+/// half as long as here.
+const TRIPLE_FOR_MS: u32 = 520;
 
-/// The time from one of the three blinks to the next, in ms.
-const TRIPLE_BLINK_MS: u32 = 100;
+/// The time from one blink of the big green light to the next, in ms. 100 in the C++
+/// firmware.
+const GREEN_BLINK_MS: u32 = 200;
+
+/// How long a blink of the big green light is on, in ms. 50 in the C++ firmware, which
+/// is too short to look bright on the device.
+const GREEN_ON_MS: u32 = 120;
 
 /// How long a short blink is on, in ms.
 const BLINK_ON_MS: u32 = 50;
@@ -70,8 +76,8 @@ impl Pattern {
     #[must_use]
     pub fn data(detail_len: usize) -> Self {
         Self::Blink {
-            period_ms: 100,
-            on_ms: BLINK_ON_MS,
+            period_ms: GREEN_BLINK_MS,
+            on_ms: GREEN_ON_MS,
             count: u32::try_from(detail_len / 10).unwrap_or(u32::MAX).max(1),
         }
     }
@@ -93,7 +99,7 @@ impl Pattern {
             }
             Self::Triple => {
                 elapsed_ms % TRIPLE_EVERY_MS <= TRIPLE_FOR_MS
-                    && elapsed_ms % TRIPLE_BLINK_MS <= BLINK_ON_MS
+                    && elapsed_ms % GREEN_BLINK_MS <= GREEN_ON_MS
             }
         }
     }

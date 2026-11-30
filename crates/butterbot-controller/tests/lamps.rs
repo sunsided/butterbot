@@ -1,5 +1,5 @@
-//! The patterns of the lights, against the numbers of `LEDController.h` of the C++
-//! firmware.
+//! The patterns of the lights. The small lights follow the numbers of `LEDController.h`
+//! of the C++ firmware; the big green light blinks longer, to be seen.
 
 use butterbot_controller::lamps::{Lamp, Pattern};
 
@@ -19,7 +19,7 @@ fn the_big_light_blinks_three_times_a_second_while_searching() {
         .filter(|&ms| Pattern::Triple.is_on(ms) && (ms == 0 || !Pattern::Triple.is_on(ms - 1)))
         .collect();
 
-    assert_eq!(starts, [0, 100, 200, 1_000, 1_100, 1_200]);
+    assert_eq!(starts, [0, 200, 400, 1_000, 1_200, 1_400]);
 }
 
 #[test]
@@ -43,10 +43,10 @@ fn a_new_report_starts_the_blinks_anew_but_a_running_pattern_goes_on() {
 
     lamp.set(Pattern::data(0), 1_000);
     assert!(lamp.is_on(1_000));
-    assert!(!lamp.is_on(1_100));
+    assert!(!lamp.is_on(1_150));
 
-    lamp.set(Pattern::data(0), 1_100);
-    assert!(lamp.is_on(1_100));
+    lamp.set(Pattern::data(0), 1_150);
+    assert!(lamp.is_on(1_150));
 
     lamp.set(Pattern::SEARCHING, 2_000);
     lamp.set(Pattern::SEARCHING, 2_100);
