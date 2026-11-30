@@ -59,12 +59,14 @@ use butterbot_behaviour::listen::{Phase, intro};
 use butterbot_behaviour::module;
 use butterbot_behaviour::motion::{Motion, Pose};
 use butterbot_behaviour::poke::Pokes;
+use butterbot_behaviour::seek::{self, Summon};
 use butterbot_behaviour::settings;
 use butterbot_phrases::{Phrase, Picker, RANDOM_MAX, fill};
 use butterbot_protocol::{
     Action, ActivityMode, BottomSensorMode, Command, Drive, Idle, Message, Network, Rc, Scenario,
     Settings,
 };
+use butterbot_vision::face::largest;
 use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
 use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
@@ -731,6 +733,10 @@ impl Robot {
                 self.scenario(*scenario, *detail);
                 self.become_idle();
             }
+            (State::Idle, Event::Command(Command::Summon)) => {
+                self.summon();
+                self.become_idle();
+            }
             (State::Listening, Event::Command(Command::Listen)) => self.call_off(),
             (State::Listening, Event::Command(Command::ShutUp)) => {
                 self.toggle_mute();
@@ -1179,9 +1185,8 @@ impl Robot {
             Some(idle::Routine::Ramble) => self.ramble(),
             Some(idle::Routine::Observe) => self.observe(),
             Some(idle::Routine::Wander) => self.wander(),
-            // shortcut: looking for a person is not ported, so the robot does nothing
-            // instead.
-            Some(idle::Routine::Person) | None => {}
+            Some(idle::Routine::Person) => self.person(),
+            None => {}
         }
 
         self.become_idle();
@@ -1242,11 +1247,175 @@ impl Robot {
         Ok(())
     }
 
+    /// Whether the robot has to stop driving: something is in the way, or, with a trusted
+    /// sensor under the robot, the ground ends or the robot is moved by hand.
+    fn drive_stopped(&mut self) -> bool {
+        let trusted = self.trusts_bottom_sensor();
+        let handled = trusted && self.motions.try_recv().is_ok();
+
+        handled || self.ground.surroundings().blocked(trusted)
+    }
+
+    /// Looks for a person: turns on the spot in steps and looks for a face after each,
+    /// turns towards the face it finds and drives a little towards it. The face models
+    /// are loaded for the search only.
+    fn seek(&mut self) -> seek::Outcome {
+        let Some(camera) = self.camera.clone() else {
+            log::error!("no camera to look with");
+            return seek::Outcome::NotFound;
+        };
+
+        let (Some(mut detector), Some(mut recognizer)) =
+            (faces::Detector::load(), faces::Recognizer::open(FACES_FILE))
+        else {
+            log::error!("no memory for the face models");
+            return seek::Outcome::NotFound;
+        };
+
+        // Where the middle of the largest face is, from 0 at the left of the picture to
+        // 1 at the right, and whether it is a known face. Looks at one picture at least.
+        let mut look = |within: Duration| {
+            let started = Instant::now();
+            let mut pictures = 0_u32;
+
+            loop {
+                let mut camera = camera.lock().unwrap_or_else(PoisonError::into_inner);
+
+                if let Some(picture) = camera.capture() {
+                    let width = u16::try_from(picture.width()).unwrap_or(u16::MAX);
+
+                    pictures += 1;
+                    // Finding a face is quick; whose it is takes longer and is only
+                    // asked once there is one.
+                    if let Some(face) = largest(&detector.detect(&picture)) {
+                        let place = face.place(width, 1);
+                        let (_, alike) = recognizer.look(&mut detector, &picture);
+
+                        log::info!(
+                            "face in picture {pictures}: {:.2} of the width wide, score {:.2}",
+                            place.width,
+                            face.score
+                        );
+
+                        return Some((place.x + place.width / 2.0, alike.is_some()));
+                    }
+                }
+
+                if started.elapsed() >= within {
+                    if pictures > 1 {
+                        log::info!("no face in {pictures} pictures");
+                    }
+
+                    return None;
+                }
+            }
+        };
+
+        let turn = seek::turn(random() % 2 == 1);
+        let mut seen = None;
+
+        for turns in 0..=seek::TURNS {
+            seen = look(Duration::from_millis(seek::LOOK_MS.into()));
+
+            if seen.is_some() || turns == seek::TURNS {
+                break;
+            }
+
+            if !self.travel(&[turn]) {
+                return seek::Outcome::Interrupted;
+            }
+        }
+
+        let Some((mut x, known)) = seen else {
+            return seek::Outcome::NotFound;
+        };
+
+        log::info!("face at {x:.2} of the width, known: {known}");
+
+        let started = Instant::now();
+        let within = Duration::from_millis(seek::CENTER_WITHIN_MS.into());
+
+        while let Some((left, right)) = seek::steer(x)
+            && started.elapsed() < within
+        {
+            self.base.set_speeds(scale(left), scale(right));
+
+            if self.drive_stopped() {
+                self.base.stop();
+                return seek::Outcome::Interrupted;
+            }
+
+            // A face out of sight keeps the robot turning the way it turned.
+            if let Some((now, _)) = look(Duration::ZERO) {
+                x = now;
+            }
+        }
+
+        self.base.stop();
+
+        if self.travel(&[seek::approach(random())]) {
+            seek::Outcome::Found { known }
+        } else {
+            seek::Outcome::Interrupted
+        }
+    }
+
+    /// Looks for a person on its own, and greets the one it finds. If the robot may not
+    /// drive, nothing happens.
+    fn person(&mut self) {
+        if let Err(refusal) = self.may_drive() {
+            log::info!("not looking for a person: {refusal:?}");
+            return;
+        }
+
+        let outcome = self.seek();
+
+        log::info!("looked for a person: {outcome:?}");
+
+        if let seek::Outcome::Found { known } = outcome
+            && let Some((number, text)) = self.wording(seek::greeting(known))
+        {
+            self.tell(
+                Action::Idle(Idle::Person),
+                &seek::greeting_message(known, number),
+            );
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
+    /// Comes when the controller calls: looks for a person and drives towards them.
+    fn summon(&mut self) {
+        let refused = match self.may_drive() {
+            Ok(()) => None,
+            Err(Refusal::Charging) => Some(Summon::Charging),
+            Err(Refusal::Unstable | Refusal::Blocked) => Some(Summon::Unsafe),
+        };
+
+        if let Some(step) = refused {
+            self.say_summon(step);
+            return;
+        }
+
+        self.say_summon(Summon::Start);
+
+        let outcome = self.seek();
+
+        log::info!("summoned: {outcome:?}");
+        self.say_summon(outcome.into());
+    }
+
+    /// Says a step of coming when called, and tells the controller.
+    fn say_summon(&mut self, step: Summon) {
+        if let Some((number, text)) = self.wording(step.phrase()) {
+            self.tell(Action::Idle(Idle::Summon), &step.message(number));
+            self.play([Sound::Speech(text.into())]);
+        }
+    }
+
     /// Drives the moves one after the other, at the speed limit of this firmware.
     /// Stops early, and returns `false`, when something comes in the way, the ground
     /// ends, or, with a trusted sensor under the robot, the robot is moved by hand.
     fn travel(&mut self, moves: &[Move]) -> bool {
-        let trusted = self.trusts_bottom_sensor();
         let mut finished = true;
 
         self.motions.try_iter().for_each(drop);
@@ -1260,9 +1429,7 @@ impl Robot {
             while Instant::now() < until {
                 thread::sleep(DRIVE_CHECK_EVERY);
 
-                let handled = trusted && self.motions.try_recv().is_ok();
-
-                if handled || self.ground.surroundings().blocked(trusted) {
+                if self.drive_stopped() {
                     log::info!("driving: interrupted");
                     finished = false;
                     break 'moves;
@@ -1415,9 +1582,7 @@ impl Robot {
     /// "listen" of the controller, or a module. Everything else the controller sent is
     /// kept for later.
     fn dance_interrupted(&mut self) -> bool {
-        let trusted = self.trusts_bottom_sensor();
-        let handled = trusted && self.motions.try_recv().is_ok();
-        let mut interrupted = handled || self.ground.surroundings().blocked(trusted);
+        let mut interrupted = self.drive_stopped();
 
         match self.button.update(self.button_pin.is_high(), self.now_ms()) {
             Some(ButtonAction::Pressed) => {
@@ -2039,6 +2204,7 @@ impl Robot {
 
         let start = Instant::now();
         let mut found = None;
+        let mut pictures = 0_u32;
 
         while found.is_none() && start.elapsed() < FACE_SEARCH {
             let mut camera = camera.lock().unwrap_or_else(PoisonError::into_inner);
@@ -2046,9 +2212,21 @@ impl Robot {
                 continue;
             };
 
+            pictures += 1;
+
             found = match search {
                 FaceSearch::Recognize => {
                     let (faces, alike) = recognizer.look(&mut detector, &picture);
+
+                    if let Some(face) = largest(&faces) {
+                        let width = u16::try_from(picture.width()).unwrap_or(u16::MAX);
+
+                        log::info!(
+                            "face in picture {pictures}: {:.2} of the width wide, score {:.2}",
+                            face.place(width, 1).width,
+                            face.score
+                        );
+                    }
 
                     (!faces.is_empty()).then_some(if alike.is_some() {
                         (FaceState::Recognized, Phrase::FaceOwnerRecognized)
@@ -2066,6 +2244,7 @@ impl Robot {
 
         // Before the robot speaks: the models take two and a half megabytes.
         drop((detector, recognizer));
+        log::info!("looked at {pictures} pictures for a face");
 
         let (state, phrase) = found.unwrap_or((FaceState::NoFaceFound, Phrase::FaceNotDetected));
 
