@@ -9,6 +9,7 @@ pub mod board;
 pub mod config;
 pub mod display;
 pub mod lights;
+pub mod link;
 pub mod movie;
 pub mod pictures;
 pub mod power;
