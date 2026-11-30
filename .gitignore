@@ -3,5 +3,5 @@ Cargo.lock
 **/*.rs.bk
 .embuild/
 backups/
-# Build settings of the owner; see firmware/butterbot.example.nova.
-firmware/butterbot.nova
+# Build settings of the owner; see butterbot.example.nova.
+/butterbot.nova

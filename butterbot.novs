@@ -2,13 +2,17 @@
 # controller, and settings to force whatever the controller stored.
 #
 # Copy butterbot.example.nova to butterbot.nova and change it; without that file the
-# firmware is built with the values the example shows.
+# firmware is built with the values the example shows. One section per device.
 @schema butterbot/build@1.0.0
 @root Build
 
 enum BottomSensor = off | reduced | on
 
 record Build:
+  # The robot.
+  robot?: Robot @id(1)
+
+record Robot:
   # Loudness of the speaker, from silent (0) to full (1).
   gain?: float @range(0..1) @id(1)
   # Highest motor speed, in percent of full speed, for remote control and for driving

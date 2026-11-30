@@ -18,13 +18,13 @@ const CXX_SYMBOLS: [&str; 2] = [
 ];
 
 /// The schema of the build settings.
-const SCHEMA: &str = "butterbot.novs";
+const SCHEMA: &str = "../butterbot.novs";
 
 /// The build settings of the owner; the file may be missing.
-const SETTINGS: &str = "butterbot.nova";
+const SETTINGS: &str = "../butterbot.nova";
 
 /// The build settings that count where the owner set nothing.
-const DEFAULTS: &str = "butterbot.example.nova";
+const DEFAULTS: &str = "../butterbot.example.nova";
 
 /// How the sensor under the robot is used, as the schema names it.
 #[derive(Clone, Copy, Deserialize)]
@@ -38,9 +38,17 @@ enum BottomSensor {
     On,
 }
 
-/// The build settings, as the schema describes them.
+/// The build settings of all devices, as the schema describes them.
 #[derive(Default, Deserialize)]
 struct Build {
+    /// The settings of the robot.
+    #[serde(default)]
+    robot: Robot,
+}
+
+/// The build settings of the robot.
+#[derive(Default, Deserialize)]
+struct Robot {
     /// Loudness of the speaker, 0 to 1.
     gain: Option<f32>,
     /// Highest motor speed, in percent of full speed.
@@ -63,19 +71,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let schema = novafile::schema::parse_schema(&fs::read_to_string(SCHEMA)?)
         .map_err(|error| format!("{SCHEMA}: {error}"))?;
-    let read = |file: &str| -> Result<Build, Box<dyn Error>> {
+    let read = |file: &str| -> Result<Robot, Box<dyn Error>> {
         let text = fs::read_to_string(file)?;
-        let build = novafile::serde::from_str_with_schema(&text, &schema)
+        let build: Build = novafile::serde::from_str_with_schema(&text, &schema)
             .map_err(|error| format!("{file}: {error}"))?;
 
-        Ok(build)
+        Ok(build.robot)
     };
 
     let defaults = read(DEFAULTS)?;
     let owner = if Path::new(SETTINGS).exists() {
         read(SETTINGS)?
     } else {
-        Build::default()
+        Robot::default()
     };
 
     let gain = owner
