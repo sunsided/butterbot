@@ -185,7 +185,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                     link.connect()?;
                 }
                 (Report::Message(message), Shown::Home(home)) => {
-                    log::info!("robot: {message:?}");
                     home.hear(&pictures, message, now_ms);
                 }
                 (Report::Message(_), _) => {}
@@ -209,6 +208,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 impl AtHome {
     /// Takes a report of the robot.
     fn hear(&mut self, pictures: &Pictures, message: Message, now_ms: u32) {
+        // Never the details: they can hold the title of a song.
+        log::info!(
+            "robot: {:?}, {} bytes",
+            message.action,
+            message.payload.len()
+        );
+
         match (message.action, message.payload.as_slice()) {
             (Action::Idle(Idle::BatteryLevel), &[level, charge]) => {
                 let charge = match charge {

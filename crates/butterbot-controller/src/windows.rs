@@ -3,10 +3,8 @@
 //!
 //! The robot sends numbers; the sentences come from the copy of its phrases that the
 //! controller has.
-//!
-//! Not ported yet: the windows that show numbers or more than pictures and sentences. They
-//! show their title only: the dice, the time, temperature, notifications, music titles
-//! and objects.
+
+mod numbers;
 
 use butterbot_phrases::Phrase;
 use butterbot_protocol::{Action, Idle, Message, Scenario};
@@ -15,11 +13,17 @@ use butterbot_protocol::{Action, Idle, Message, Scenario};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
     /// A picture of the theme by its file name, for example `fall.bin`.
-    Picture(&'static str),
+    Picture(String),
     /// A moving picture of the theme by the name of its folder, for example `dance`.
     Movie(&'static str),
     /// A sentence.
     Text(String),
+    /// A text that may be longer than the window is wide, such as the title of a song.
+    Marquee(String),
+    /// The time of day, in large digits.
+    Clock(String),
+    /// Parts side by side. A text in a row is as wide as it needs to be.
+    Row(Vec<Part>),
 }
 
 /// What a window shows.
@@ -29,14 +33,6 @@ pub struct Window {
     pub title: &'static str,
     /// The content, from top to bottom.
     pub parts: Vec<Part>,
-}
-
-/// A window with a title only.
-fn bare(title: &'static str) -> Window {
-    Window {
-        title,
-        parts: Vec::new(),
-    }
 }
 
 /// A window with a sentence.
@@ -60,7 +56,7 @@ fn pictured(title: &'static str, name: &'static str, sentence: impl Into<String>
 /// picture.
 fn picture(name: &'static str) -> Part {
     if name.contains('.') {
-        Part::Picture(name)
+        Part::Picture(name.into())
     } else {
         Part::Movie(name)
     }
@@ -204,7 +200,7 @@ fn alarm(armed: bool, details: &[u8]) -> Window {
 
     Window {
         title: "Intruder Detection",
-        parts: vec![Part::Text(sentence.into()), Part::Picture(picture)],
+        parts: vec![Part::Text(sentence.into()), self::picture(picture)],
     }
 }
 
@@ -233,6 +229,10 @@ pub fn follows_updates(action: Action) -> bool {
                     | Scenario::IrForgetAll
                     | Scenario::IrList
                     | Scenario::IrAction
+                    | Scenario::DiceRoll
+                    | Scenario::CurrentTime
+                    | Scenario::PhoneListNotifs
+                    | Scenario::PhoneWhatsPlaying
                     | Scenario::VoiceControl
                     | Scenario::SettingsActivity
             )
@@ -330,7 +330,7 @@ fn describe_idle(idle: Idle, details: &[u8], random: u32) -> Option<Window> {
 
             Window {
                 title: "Intruder Detection",
-                parts: vec![Part::Text(sentence.into()), Part::Picture(picture)],
+                parts: vec![Part::Text(sentence.into()), self::picture(picture)],
             }
         }
         // These three show what the robot says, not the shorter text for the display.
@@ -404,8 +404,8 @@ fn describe_scenario(scenario: Scenario, details: &[u8]) -> Option<Window> {
         Scenario::PassTheButter => text("Pass The Butter", shown(Phrase::PassTheButter, first)),
         Scenario::Profanity => text("Profanity", shown(Phrase::Profanity, first)),
         Scenario::YouPassButter => text("You Pass Butter", shown(Phrase::YouPassButter, first)),
-        Scenario::DiceRoll => bare("Dice Roll"),
-        Scenario::CurrentTime => bare("Current Time"),
+        Scenario::DiceRoll => numbers::dice(details),
+        Scenario::CurrentTime => numbers::time(details),
         Scenario::VoiceControl => match first {
             0 => pictured("Voice Control", "arrow-up.bin", "Onward, butter soldier"),
             1 => pictured("Voice Control", "arrow-down.bin", "Backwards like my life"),
@@ -458,10 +458,10 @@ fn describe_scenario(scenario: Scenario, details: &[u8]) -> Option<Window> {
         Scenario::LedFaster => light("LED Faster", "led-faster", "Fast and luminous", details),
         Scenario::LedSlower => light("LED Slower", "led-slower", "Taking it slow, bro", details),
         Scenario::GasModule => gas(details),
-        Scenario::TempHumModule => bare("Temp Hum Module"),
+        Scenario::TempHumModule => numbers::climate(details),
         Scenario::TempHumScaleCelsius
         | Scenario::TempHumScaleFahrenheit
-        | Scenario::TempHumScaleKelvin => bare("Temp Hum Scale"),
+        | Scenario::TempHumScaleKelvin => numbers::scale(details),
         Scenario::IntruderDetectionOn => alarm(true, details),
         Scenario::IntruderDetectionOff => alarm(false, details),
         // The details are the wording and the reason: 1 for an empty battery.
@@ -470,15 +470,15 @@ fn describe_scenario(scenario: Scenario, details: &[u8]) -> Option<Window> {
         }
         Scenario::Shutdown => pictured("Shutdown", "led-off.bin", "Shutting down"),
         Scenario::PhoneNotConnected => pictured("Phone", "no-phone.bin", "Phone? What phone?"),
-        Scenario::PhoneListNotifs => bare("Notifications"),
-        Scenario::PhoneWhatsPlaying => bare("Now Playing"),
+        Scenario::PhoneListNotifs => numbers::notifications(details),
+        Scenario::PhoneWhatsPlaying => numbers::playing(details),
         Scenario::PhoneNextSong => {
             pictured("Music", "music-forward.bin", "Next track, same sadness")
         }
         Scenario::PhonePrevSong => pictured("Music", "music-back.bin", "This sounds familiar"),
         Scenario::PhonePlayMusic => pictured("Music", "music-play.bin", "Resuming the noise"),
         Scenario::PhoneStopMusic => pictured("Music", "music-pause.bin", "Silence, finally"),
-        Scenario::WhatsThis => bare("What's this?"),
+        Scenario::WhatsThis => numbers::objects(details),
         Scenario::SettingsActivity => text("Settings", referenced(details)),
     })
 }

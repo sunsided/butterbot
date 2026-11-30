@@ -66,6 +66,12 @@ pub fn font() -> *const lvgl::lv_font_t {
     (&raw const esp_idf_svc::sys::fonts::lv_font_butter).cast()
 }
 
+/// The font of the large digits of the time: digits and the colon only.
+#[must_use]
+pub fn clock_font() -> *const lvgl::lv_font_t {
+    (&raw const esp_idf_svc::sys::fonts::lv_font_butter_clock).cast()
+}
+
 /// Makes a plain box: no border, no padding, no rounded corners, no scrolling.
 ///
 /// # Safety

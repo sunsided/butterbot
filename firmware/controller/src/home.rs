@@ -32,6 +32,9 @@ const SENTENCE_WIDTH: i32 = 90;
 /// The space around a picture in a window, in pixels.
 const PICTURE_PADDING: i32 = 4;
 
+/// The width of a text that moves past, such as the title of a song, in pixels.
+const MARQUEE_WIDTH: i32 = 70;
+
 /// How long a picture of a charging battery stays, in ms.
 const CHARGE_FRAME_MS: u32 = 200;
 
@@ -250,43 +253,101 @@ impl Window {
     /// Adds a text of this width to the content; it wraps.
     unsafe fn add_text(&self, text: &str, width: i32, colors: Colors) -> *mut lvgl::lv_obj_t {
         // SAFETY: the content lives as long as the window.
+        unsafe { sentence(self.content, text, width, colors) }
+    }
+
+    /// Adds a part of what the robot does to `parent`, which is the content or a row in
+    /// it. `in_row` says which; `centred` centres a sentence.
+    unsafe fn add_part(
+        &mut self,
+        pictures: &Pictures,
+        parent: *mut lvgl::lv_obj_t,
+        part: &Part,
+        colors: Colors,
+        (in_row, centred): (bool, bool),
+    ) {
+        // SAFETY: the parent belongs to this living window, which outlives its movies.
         unsafe {
-            let label = ui::label(self.content, text, colors.primary);
+            match part {
+                Part::Picture(name) => {
+                    if let Ok(path) = CString::new(format!("S:/{name}")) {
+                        let image = ui::image(parent, &path);
 
-            lvgl::lv_obj_set_style_text_line_space(label, 3, 0);
-            lvgl::lv_obj_set_size(label, width, ui::SIZE_CONTENT);
-            ui::set_padding(label, 2, 2);
+                        ui::set_padding(image, if in_row { 2 } else { PICTURE_PADDING }, 2);
+                    }
+                }
+                Part::Movie(folder) => {
+                    if let Some(movie) = Movie::start(pictures, parent, &format!("/{folder}"), true)
+                    {
+                        ui::set_padding(movie.image(), PICTURE_PADDING, PICTURE_PADDING);
+                        self.movies.push(movie);
+                    }
+                }
+                Part::Text(text) => {
+                    let width = if in_row {
+                        ui::SIZE_CONTENT
+                    } else {
+                        SENTENCE_WIDTH
+                    };
+                    let label = sentence(parent, text, width, colors);
 
-            label
+                    if centred {
+                        lvgl::lv_obj_set_style_text_align(
+                            label,
+                            lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                            0,
+                        );
+                    }
+                }
+                Part::Marquee(text) => {
+                    let label = ui::label(parent, text, colors.primary);
+
+                    lvgl::lv_label_set_long_mode(
+                        label,
+                        lvgl::lv_label_long_mode_t_LV_LABEL_LONG_SCROLL_CIRCULAR,
+                    );
+                    lvgl::lv_obj_set_width(label, MARQUEE_WIDTH);
+                }
+                Part::Clock(text) => {
+                    let label = ui::label(parent, text, colors.primary);
+
+                    lvgl::lv_obj_set_style_text_font(label, ui::clock_font(), 0);
+                    lvgl::lv_obj_set_style_text_letter_space(label, 2, 0);
+                    ui::set_padding(label, 4, 12);
+                }
+                Part::Row(parts) => {
+                    let row = ui::plain_box(parent);
+
+                    lvgl::lv_obj_set_size(row, ui::SIZE_CONTENT, ui::SIZE_CONTENT);
+                    ui::set_flow(row, false, lvgl::lv_flex_align_t_LV_FLEX_ALIGN_CENTER);
+                    lvgl::lv_obj_set_style_bg_opa(row, ui::TRANSPARENT, 0);
+                    ui::set_padding(row, 2, 2);
+
+                    for part in parts {
+                        self.add_part(pictures, row, part, colors, (true, false));
+                    }
+                }
+            }
         }
     }
 }
 
-impl Window {
-    /// Adds a picture of the theme to the content, for example `fall.bin`.
-    unsafe fn add_picture(&self, name: &str) {
-        let Ok(path) = CString::new(format!("S:/{name}")) else {
-            return;
-        };
+/// Makes a text of this width in `parent`; it wraps.
+unsafe fn sentence(
+    parent: *mut lvgl::lv_obj_t,
+    text: &str,
+    width: i32,
+    colors: Colors,
+) -> *mut lvgl::lv_obj_t {
+    // SAFETY: the caller hands in a living parent on the thread of LVGL.
+    unsafe {
+        let label = ui::label(parent, text, colors.primary);
 
-        // SAFETY: the content lives as long as the window.
-        unsafe {
-            let image = ui::image(self.content, &path);
+        lvgl::lv_obj_set_style_text_line_space(label, 3, 0);
+        lvgl::lv_obj_set_size(label, width, ui::SIZE_CONTENT);
+        ui::set_padding(label, 2, 2);
 
-            ui::set_padding(image, PICTURE_PADDING, PICTURE_PADDING);
-        }
-    }
-
-    /// Adds a moving picture of the theme to the content by its folder, for example
-    /// `dance`. One the theme lacks is left out.
-    unsafe fn add_movie(&mut self, pictures: &Pictures, folder: &str) {
-        // SAFETY: the content lives as long as the window, and longer than its movies.
-        unsafe {
-            if let Some(movie) = Movie::start(pictures, self.content, &format!("/{folder}"), true) {
-                ui::set_padding(movie.image(), PICTURE_PADDING, PICTURE_PADDING);
-                self.movies.push(movie);
-            }
-        }
+        label
     }
 }
 
@@ -416,23 +477,10 @@ impl Home {
             let mut window = Window::new(self.container, content.title, self.colors, now_ms);
             // A sentence below a picture is centred, one on its own is not.
             let centred = content.parts.len() > 1;
+            let parent = window.content;
 
             for part in &content.parts {
-                match part {
-                    Part::Picture(name) => window.add_picture(name),
-                    Part::Movie(folder) => window.add_movie(pictures, folder),
-                    Part::Text(text) => {
-                        let label = window.add_text(text, SENTENCE_WIDTH, self.colors);
-
-                        if centred {
-                            lvgl::lv_obj_set_style_text_align(
-                                label,
-                                lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
-                                0,
-                            );
-                        }
-                    }
-                }
+                window.add_part(pictures, parent, part, self.colors, (false, centred));
             }
 
             window.fit();
