@@ -52,6 +52,21 @@ and from the stock firmware.
 | Infrared distance sensors | One to the front, one to the floor (the edge of the desk) |
 | Battery and TP4054 | Single cell, charged over USB-C; the base measures its voltage |
 
+What to expect of the two distance sensors, as measured on one robot with this firmware:
+
+- Each is an infrared LED with a photodiode at the bottom of the base, not in the head. The
+  base compares what the photodiode sees with a reference it takes when scanning starts, and
+  reports only a change. Until something changes, a reading says "unknown".
+- The front sensor reports an obstacle at about contact distance: a sheet of paper has to
+  nearly touch the base. It stops the robot at a wall, it does not see the wall coming.
+- The sensor to the floor has three settings. "Reduced", the default of the stock firmware,
+  takes a new reference at every change of the motors and ignores the sensor while the robot
+  drives, so the robot does not stop at the edge of a table. "On" stops it there. On a plain
+  white table under a desk lamp, "on" stopped the robot within a second in four of five
+  moves, with nothing under it but table: the sensor switched to "no ground" while the robot
+  rolled. The cause was not tracked down; a shadow that moves with the robot is the guess.
+  Try "on" where you mean to use it before you rely on it.
+
 **Modules**
 
 A module plugs into a 20-pin connector with I²C, five I/O pins, one analog input and six
@@ -134,7 +149,7 @@ cp butterbot.example.nova butterbot.nova
 |---|---|---|
 | `gain` | Loudness of the speaker, 0 to 1 | 0.5 |
 | `speed_limit` | Highest motor speed, in percent | 60 |
-| `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start in place of what the controller stored | The stored setting counts |
+| `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start in place of what the controller stored. See [the hardware](#the-hardware) before choosing `on` | The stored setting counts |
 
 The schema `butterbot.novs` holds the fields and their limits; a value outside
 them stops the build with a message.

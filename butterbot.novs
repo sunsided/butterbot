@@ -21,4 +21,8 @@ record Robot:
   # How the sensor under the robot is used, set at every start in place of what the
   # controller stored: off ignores it, reduced ignores it while driving, on stops the
   # robot at an edge. Left out, the stored setting counts.
+  #
+  # Try "on" before you rely on it: on a plain white table under a desk lamp it stopped
+  # the robot within a second in four of five moves, with nothing under it but table.
+  # "reduced" is the default of the stock firmware.
   bottom_sensor?: BottomSensor @id(3)
