@@ -6,6 +6,7 @@
 use butterbot_firmware::audio::{Audio, Sound};
 use butterbot_firmware::diagnostics::{free_external_ram, free_internal_ram};
 use butterbot_firmware::speaker::{EXPANDER_AMP_ENABLE, Speaker};
+use butterbot_voice::phones;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::i2c::{I2cConfig, I2cDriver};
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -58,6 +59,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         log::info!("amplifier {}", if on { "on" } else { "off" });
     })?;
     audio.set_gain(GAIN);
+
+    log::info!("0: \"list infrared\" from the phonemes of the recognizer");
+    audio.play([Sound::Phones(phones::spoken("LgST gNFRkfD"))]);
+    log::info!("ended: {}", audio.wait_end(Duration::from_secs(10)));
 
     log::info!("1: speech, then two clips without a gap");
     let start = Instant::now();

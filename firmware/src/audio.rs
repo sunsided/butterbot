@@ -38,6 +38,9 @@ pub enum Sound {
     Aac(Vec<u8>),
     /// A US English text to speak. An empty text plays nothing.
     Speech(String),
+    /// Phones of the speech synthesizer to speak, separated by spaces, for a name the
+    /// robot knows only by its sound.
+    Phones(String),
 }
 
 /// What the callers and the playing thread share.
@@ -237,7 +240,8 @@ impl Player {
         match sound {
             Sound::Clip(path) => self.play_aac(std::fs::read(path)?, generation),
             Sound::Aac(clip) => self.play_aac(clip.clone(), generation),
-            Sound::Speech(text) => self.speak(speech, text, generation),
+            Sound::Speech(text) => self.speak(speech, text, false, generation),
+            Sound::Phones(phones) => self.speak(speech, phones, true, generation),
         }
     }
 
@@ -256,11 +260,13 @@ impl Player {
         Ok(())
     }
 
-    /// Speaks a text through the effect chain.
+    /// Speaks through the effect chain: a text, or with `phones` set the phones of the
+    /// synthesizer in `text`.
     fn speak(
         &mut self,
         speech: &mut Speech,
         text: &str,
+        phones: bool,
         generation: u64,
     ) -> Result<(), Box<dyn Error>> {
         if text.is_empty() {
@@ -272,7 +278,7 @@ impl Player {
         let mut failure = None;
         let mut buffer = Vec::new();
 
-        speech.say(text, |samples, _| {
+        let sink = |samples: &[i16], _| {
             // Checked for every chunk, so a stop holds for the rest of the text.
             if !self.is_current(generation) {
                 return false;
@@ -284,7 +290,13 @@ impl Player {
 
             failure = self.speaker.play(&buffer, self.shared.gain()).err();
             failure.is_none()
-        })?;
+        };
+
+        if phones {
+            speech.say_phones(text, sink)?;
+        } else {
+            speech.say(text, sink)?;
+        }
 
         failure.map_or(Ok(()), |error| Err(error.into()))
     }

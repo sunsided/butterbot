@@ -70,6 +70,7 @@ use butterbot_vision::face::largest;
 use butterbot_vision::object::Class;
 use butterbot_voice::activations::ACTIVATIONS;
 use butterbot_voice::fuzzy::Phrase as FuzzyPhrase;
+use butterbot_voice::phones;
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::delay::TickType;
 use esp_idf_svc::hal::gpio::{Input, PinDriver};
@@ -226,6 +227,9 @@ enum Request {
 
 /// Words to listen for: what to say, and how the recognizer knows it.
 type Words = Vec<(&'static str, FuzzyPhrase<'static>)>;
+
+/// The pause between two names when the robot lists its remote commands.
+const BETWEEN_REMOTE_NAMES: Duration = Duration::from_millis(200);
 
 /// How sure the recognizer has to be of the name of a remote command.
 const REMOTE_NAME_THRESHOLD: f32 = 0.35;
@@ -2046,6 +2050,29 @@ impl Robot {
         }
     }
 
+    /// Says the names of all remote commands, as it heard them. After `IRListRoutine` of
+    /// the C++ firmware.
+    fn list_remotes(&mut self) {
+        let names: Vec<_> = self.remotes.names().map(phones::spoken).collect();
+
+        self.tell(
+            Action::Scenario(Scenario::IrList),
+            &[u8::from(!names.is_empty())],
+        );
+
+        if names.is_empty() {
+            self.say(Phrase::IRListEmpty);
+            return;
+        }
+
+        self.say(Phrase::IRListPrefix);
+
+        for name in names {
+            self.play([Sound::Phones(name)]);
+            thread::sleep(BETWEEN_REMOTE_NAMES);
+        }
+    }
+
     /// Forgets all remote commands.
     fn forget_remotes(&mut self) {
         let empty = self.remotes.names().next().is_none();
@@ -2398,6 +2425,7 @@ impl Robot {
             Scenario::IrTrain => return self.learn_remote(),
             Scenario::IrForget => return self.forget_remote(),
             Scenario::IrForgetAll => return self.forget_remotes(),
+            Scenario::IrList => return self.list_remotes(),
             Scenario::IntruderDetectionOn => return self.arm_alarm(scenario, true),
             Scenario::IntruderDetectionOff => return self.arm_alarm(scenario, false),
             Scenario::TempHumModule => return self.climate(),

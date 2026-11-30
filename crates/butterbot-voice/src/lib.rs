@@ -11,6 +11,7 @@
 
 pub mod activations;
 pub mod fuzzy;
+pub mod phones;
 
 use fuzzy::{DEFAULT_THRESHOLD, Phrase};
 

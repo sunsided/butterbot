@@ -5,13 +5,17 @@
 //! 16-bit mono samples come out in chunks while the synthesis runs.
 
 use esp_idf_svc::sys::flite;
-use std::ffi::{CStr, CString, NulError, c_int, c_void};
+use std::ffi::{CStr, CString, NulError, c_char, c_int, c_void};
 
 /// Samples flite collects at least before it hands them over, as in the C++ firmware.
 const MIN_CHUNK_SAMPLES: c_int = 512;
 
 /// Receives one chunk of samples with its sample rate in Hz; returns `false` to stop.
 type Sink<'a> = &'a mut dyn FnMut(&[i16], u32) -> bool;
+
+/// A synthesis function of flite: takes the input, the voice and the output type, and
+/// returns the length of the speech in seconds.
+type Synthesis = unsafe extern "C" fn(*const c_char, *mut flite::cst_voice, *const c_char) -> f32;
 
 /// The flite synthesizer with the voice `cmu_us_kal16`.
 ///
@@ -71,14 +75,41 @@ impl Speech {
         text: &str,
         mut sink: impl FnMut(&[i16], u32) -> bool,
     ) -> Result<(), NulError> {
-        let text = CString::new(text)?;
-        let mut sink: Sink<'_> = &mut sink;
+        self.synthesize(flite::flite_text_to_speech, text, &mut sink)
+    }
 
-        // SAFETY: the voice is valid for the life of `self`. The sink pointer is only used
-        // by `on_chunk` during the synthesis call below and is cleared right after it.
+    /// Speaks phones of the synthesizer, separated by spaces, for example
+    /// `pau l ih s t pau`, and hands the audio to `sink` like [`Self::say`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if `phones` contains a NUL character.
+    pub fn say_phones(
+        &mut self,
+        phones: &str,
+        mut sink: impl FnMut(&[i16], u32) -> bool,
+    ) -> Result<(), NulError> {
+        self.synthesize(flite::flite_phones_to_speech, phones, &mut sink)
+    }
+
+    /// Runs one of the synthesis functions of flite on `input`, with the audio going to
+    /// `sink`.
+    fn synthesize(
+        &mut self,
+        flite: Synthesis,
+        input: &str,
+        sink: Sink<'_>,
+    ) -> Result<(), NulError> {
+        let input = CString::new(input)?;
+        let mut sink = sink;
+
+        // SAFETY: the voice is valid for the life of `self`, and `flite` is a synthesis
+        // function of flite that takes a text, a voice and an output type. The sink pointer
+        // is only used by `on_chunk` during the synthesis call below and is cleared right
+        // after it.
         unsafe {
             (*self.streaming).userdata = (&raw mut sink).cast::<c_void>();
-            flite::flite_text_to_speech(text.as_ptr(), self.voice, STREAM.as_ptr());
+            flite(input.as_ptr(), self.voice, STREAM.as_ptr());
             (*self.streaming).userdata = core::ptr::null_mut();
         }
 
