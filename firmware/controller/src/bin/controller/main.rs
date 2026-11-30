@@ -1,7 +1,10 @@
 //! The firmware of the controller: the intro, the pairing screen while the controller
 //! looks for the robot, the home screen while the link is ready, and the settings.
 //!
-//! Not ported yet: remote control and the patterns of the lights.
+//! With a long press of its button the controller drives the robot and shows the
+//! pictures of its camera, which arrive over a Wi-Fi network of the controller.
+//!
+//! Not ported yet: the patterns of the lights.
 //!
 //! As the C++ firmware, it switches the controller off when the battery is empty, and
 //! after the time without a button that the settings name.
@@ -15,18 +18,22 @@ use butterbot_controller::settings::{Edit, Editor, Row, Settings, Theme};
 use butterbot_controller::stage::{Change, Stage};
 use butterbot_controller::windows::{describe, follows_updates};
 use butterbot_controller_firmware::board::Board;
+use butterbot_controller_firmware::feed::Feed;
 use butterbot_controller_firmware::home::Home;
 use butterbot_controller_firmware::lights::{Light, Lights};
 use butterbot_controller_firmware::link::{Link, Report};
 use butterbot_controller_firmware::movie::Movie;
+use butterbot_controller_firmware::network::{AccessPoint, Presence};
 use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
+use butterbot_controller_firmware::remote::Remote;
 use butterbot_controller_firmware::screen::Screen;
 use butterbot_controller_firmware::settings::Settings as SettingsScreen;
 use butterbot_controller_firmware::store::Store;
 use butterbot_controller_firmware::ui::{self, Page};
 use butterbot_protocol::{Action, Command, Drive, Idle, Message};
 use esp_idf_svc::bt::BtDriver;
+use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::hal::peripherals::Peripherals;
@@ -44,6 +51,10 @@ const BATTERY_EVERY_MS: u32 = 200;
 /// Longest time between two looks at the buttons, in ms: their contacts have to hold for
 /// 5 ms to count.
 const BUTTONS_EVERY_MS: u32 = 5;
+
+/// The robot gets a new position of the joystick at most this often during remote control,
+/// in ms.
+const DRIVE_EVERY_MS: u32 = 100;
 
 /// The picture for the settings in the archive of pairing.
 const SETTINGS_ICON: &str = "/settings.bin";
@@ -75,6 +86,23 @@ enum Shown {
     Home(Box<AtHome>),
     /// The settings, until the joystick is clicked.
     Settings(Box<AtSettings>),
+    /// The picture of the camera of the robot, while the controller drives it.
+    Remote(Box<AtRemote>),
+}
+
+/// The screen of remote control with what it needs.
+struct AtRemote {
+    /// The screen.
+    screen: Remote,
+    /// Receives the pictures. `None` if it could not start; driving works without.
+    feed: Option<Feed>,
+    /// The position of the joystick the robot last got.
+    sent: Drive,
+    /// When the robot last got a position, in ms.
+    sent_ms: u32,
+    /// Whether the button that ends remote control went down on this screen. The
+    /// release of the hold that started remote control does not end it.
+    leaving: bool,
 }
 
 /// The home screen with what decides what it shows.
@@ -136,6 +164,8 @@ struct App {
     level: Level,
     /// When a button was last pressed or let go, in ms.
     active_ms: u32,
+    /// The Wi-Fi network for the pictures of the camera.
+    access_point: AccessPoint,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -159,7 +189,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     log::info!("{settings:?}");
 
     let (reports, inbox) = mpsc::channel();
-    let link = Link::start(Arc::new(BtDriver::new(modem, Some(nvs))?), reports)?;
+    let (wifi_modem, bluetooth_modem) = modem.split();
+    let link = Link::start(
+        Arc::new(BtDriver::new(bluetooth_modem, Some(nvs))?),
+        reports,
+    )?;
+    let (access_point, presence) = AccessPoint::start(wifi_modem, &EspSystemEventLoop::take()?)?;
+
     // SAFETY: nothing else uses the partition. It is the one the stock firmware filled
     // with pictures; this firmware only reads it and never formats it.
     let storage = unsafe { Spiffs::new("storage") }?;
@@ -184,6 +220,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         seen: Seen::default(),
         level: battery.level(),
         active_ms: 0,
+        access_point,
     };
 
     loop {
@@ -209,6 +246,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             since_battery_ms = 0;
             battery.read()?;
             app.battery(battery.level());
+        }
+
+        for presence in presence.try_iter() {
+            app.on_presence(presence)?;
         }
 
         for report in inbox.try_iter() {
@@ -295,6 +336,76 @@ impl App {
         Ok(())
     }
 
+    /// Shows the screen of remote control and starts to listen for pictures.
+    fn open_remote(&mut self) -> Result<(), Box<dyn Error>> {
+        self.shown = Shown::Nothing;
+
+        let feed = Feed::start()
+            .inspect_err(|error| log::error!("no pictures of the camera: {error}"))
+            .ok();
+        let sent = Drive { x: 0, y: 0 };
+
+        // As the C++ firmware: the robot stands until the joystick says otherwise.
+        self.link.send(&Command::Drive(sent))?;
+        self.shown = Shown::Remote(Box::new(AtRemote {
+            screen: Remote::open(&self.screen),
+            feed,
+            sent,
+            sent_ms: 0,
+            leaving: false,
+        }));
+
+        Ok(())
+    }
+
+    /// Takes the robot joining or leaving the Wi-Fi network: remote control starts when
+    /// it joins and is over when it leaves.
+    fn on_presence(&mut self, presence: Presence) -> Result<(), Box<dyn Error>> {
+        log::info!("network: robot {presence:?}");
+
+        match (presence, &self.shown) {
+            (Presence::Joined, Shown::Home(_)) => self.open_remote()?,
+            (Presence::Left, Shown::Remote(_)) => self.open_home()?,
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    /// Drives the robot as the joystick says and takes the buttons during remote
+    /// control. Returns whether remote control is over.
+    fn drive(
+        at: &mut AtRemote,
+        link: &Link,
+        edges: &[(Button, Edge)],
+        position: Drive,
+        now_ms: u32,
+    ) -> Result<bool, Box<dyn Error>> {
+        if let Some(feed) = &at.feed {
+            at.screen.show(|pixels| feed.fetch(pixels));
+        }
+
+        if position != at.sent && now_ms.wrapping_sub(at.sent_ms) >= DRIVE_EVERY_MS {
+            at.sent = position;
+            at.sent_ms = now_ms;
+            link.send(&Command::Drive(position))?;
+        }
+
+        for &(button, edge) in edges {
+            match (button, edge) {
+                (Button::ManualOverride, Edge::Press) => at.leaving = true,
+                (Button::ManualOverride, Edge::Release) if at.leaving => {
+                    link.send(&Command::ExitRc)?;
+                    return Ok(true);
+                }
+                (Button::ManualOverride, _) | (_, Edge::Release) => {}
+                (_, Edge::Press) => link.send(&Command::RcSound)?,
+            }
+        }
+
+        Ok(false)
+    }
+
     /// Takes the settings from the screen, stores them, tells the robot and goes back to
     /// where the settings were opened from.
     fn leave_settings(&mut self) -> Result<(), Box<dyn Error>> {
@@ -334,7 +445,7 @@ impl App {
                 self.seen = Seen::default();
                 connection_lights(&mut self.lights, false)?;
 
-                if matches!(self.shown, Shown::Home(_)) {
+                if matches!(self.shown, Shown::Home(_) | Shown::Remote(_)) {
                     self.open_pairing()?;
                 }
 
@@ -443,12 +554,24 @@ impl App {
                             log::info!("sending {command:?}");
                             self.link.send(&command)?;
                         }
+                        // The robot joins the network; remote control starts when it
+                        // did. The command is not logged: it holds the password.
+                        Effect::StartRemote => {
+                            let network = self.access_point.network();
+
+                            self.link.send(&Command::EnterRc(network))?;
+                        }
                         other => log::info!("not ported yet: {other:?}"),
                     }
                 }
 
                 if home.wants_settings {
                     self.open_settings(Editor::new(self.settings), Keys::default())?;
+                }
+            }
+            Shown::Remote(at) => {
+                if Self::drive(at, &self.link, edges, position, now_ms)? {
+                    self.open_home()?;
                 }
             }
             Shown::Intro(_) | Shown::Pairing(_) | Shown::Nothing => {}

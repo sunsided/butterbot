@@ -36,6 +36,12 @@ remote_component = { name = "lvgl/lvgl", version = "9.2.0" }
 bindings_header = "src/lvgl_bindings.h"
 bindings_module = "lvgl"
 
+# The JPEG decoder of the C++ firmware, same version, for the pictures of the camera.
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "espressif/esp_new_jpeg", version = "1.0.2" }
+bindings_header = "src/jpeg_bindings.h"
+bindings_module = "jpeg"
+
 # The two fonts of the C++ firmware. See vendor/README.md.
 [[package.metadata.esp-idf-sys.extra_components]]
 component_dirs = "vendor/fonts"

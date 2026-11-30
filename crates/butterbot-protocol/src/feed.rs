@@ -82,3 +82,88 @@ pub fn unframe(bytes: &[u8]) -> Option<&[u8]> {
 
     rest.starts_with(&TRAILER).then_some(jpeg)
 }
+
+/// The most bytes a [`Stream`] keeps; what does not fit is dropped. Room for three frames,
+/// as in the C++ firmware.
+const MAX_WAITING: usize = 3 * MAX_FRAME_LEN;
+
+/// The receiving side: takes the datagrams as they arrive and finds the frames in them, as
+/// `Feed::findFrame` of the C++ firmware does.
+///
+/// A datagram can be lost or cut anywhere, so nothing is trusted: bytes before a header
+/// are dropped, a length that does not match its copy costs the header, and a frame
+/// without its trailer is dropped whole.
+#[derive(Debug, Clone, Default)]
+pub struct Stream {
+    /// What arrived and is not used up yet. Never longer than [`MAX_WAITING`].
+    waiting: Vec<u8>,
+}
+
+impl Stream {
+    /// An empty stream.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes the bytes of a datagram. If they do not fit, everything that waits is dropped
+    /// first: the reader is too slow, and the newest picture is the one worth showing.
+    pub fn push(&mut self, bytes: &[u8]) {
+        if self.waiting.len() + bytes.len() > MAX_WAITING {
+            self.waiting.clear();
+        }
+
+        let fitting = bytes.len().min(MAX_WAITING);
+
+        self.waiting.extend_from_slice(&bytes[..fitting]);
+    }
+
+    /// The JPEG of the next whole frame. `None` if more bytes have to arrive first.
+    pub fn next_jpeg(&mut self) -> Option<Vec<u8>> {
+        loop {
+            let Some(start) = find(&self.waiting, &HEADER) else {
+                // The end may be the start of a header that is yet to arrive in full.
+                let keep = self.waiting.len().min(HEADER.len() - 1);
+
+                self.waiting.drain(..self.waiting.len() - keep);
+                return None;
+            };
+
+            self.waiting.drain(..start);
+
+            let lengths = self
+                .waiting
+                .get(HEADER.len()..HEADER.len() + 2 * LENGTH_LEN)?;
+            let (length, copy) = lengths.split_at(LENGTH_LEN);
+            let length: [u8; LENGTH_LEN] = length.try_into().ok()?;
+            let jpeg_len = u32::from_le_bytes(length) as usize;
+
+            // Not a frame after all: look for the next header behind this one.
+            if shuffled(length) != copy || OVERHEAD + jpeg_len > MAX_FRAME_LEN {
+                self.waiting.drain(..HEADER.len());
+                continue;
+            }
+
+            let total = OVERHEAD + jpeg_len;
+
+            if self.waiting.len() < total {
+                return None;
+            }
+
+            let jpeg = unframe(&self.waiting[..total]).map(<[u8]>::to_vec);
+
+            self.waiting.drain(..total);
+
+            if jpeg.is_some() {
+                return jpeg;
+            }
+        }
+    }
+}
+
+/// Where `needle` first starts in `bytes`.
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
