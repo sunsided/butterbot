@@ -140,7 +140,7 @@ The first build downloads ESP-IDF and takes a while.
 
 Some values are a matter of taste and have no setting in the controller. They are read
 when the firmware is built, from `butterbot.nova`, a [NOVA](https://novafile.dev/) file
-that git does not track. It has one section per device; so far `robot`:
+that git does not track. It has one section per device, `robot` and `controller`:
 
 ```sh
 cp butterbot.example.nova butterbot.nova
@@ -151,6 +151,16 @@ cp butterbot.example.nova butterbot.nova
 | `gain` | Loudness of the speaker, 0 to 1 | 0.5 |
 | `speed_limit` | Highest motor speed, in percent | 60 |
 | `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start in place of what the controller stored. See [the hardware](#the-hardware) before choosing `on` | The stored setting counts |
+
+| Field of `controller` | Meaning | Without the file |
+|---|---|---|
+| `joystick.horizontal`, `joystick.vertical` | The ADC readings `low`, `rest` and `high` between which an axis of the stick moves | What the stock firmware assumes: 717, 2048, 3379 |
+
+No two joysticks are alike. With the stock numbers, the stick of one controller reached
+only -67 to 93 sideways and -86 to 49 forward of 100, so the robot never got full speed.
+The bring-up firmware (`task controller:flash BIN=bringup`) shows the readings of both
+axes as `h` and `v`: note them at rest and at the four ends, and set the ends a little
+inside what the stick reaches.
 
 The schema `butterbot.novs` holds the fields and their limits; a value outside
 them stops the build with a message.
