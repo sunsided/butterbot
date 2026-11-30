@@ -37,7 +37,10 @@ fn the_same_action_updates_the_window() {
     let mut stage = with_joke();
     let again = report(Action::Scenario(Scenario::Joke), &[4]);
 
-    assert_eq!(stage.report(again, 100), Some(Change::Update(vec![4])));
+    assert_eq!(
+        stage.report(again.clone(), 100),
+        Some(Change::Update(again.clone()))
+    );
     assert_eq!(stage.tick(2_000), None);
 }
 
@@ -103,7 +106,10 @@ fn a_new_phase_of_listening_is_a_new_window() {
     assert_eq!(stage.tick(0), Some(Change::Show(listening.clone())));
     stage.shown(0);
 
-    assert_eq!(stage.report(listening, 100), Some(Change::Update(vec![0])));
+    assert_eq!(
+        stage.report(listening.clone(), 100),
+        Some(Change::Update(listening))
+    );
     assert_eq!(stage.report(not_understood.clone(), 200), None);
     assert_eq!(stage.tick(1_000), Some(Change::Show(not_understood)));
 }
@@ -136,18 +142,4 @@ fn the_oldest_waiting_report_goes_when_seventeen_wait() {
     // The first one, with the details 0, is gone.
     let second = report(Action::Scenario(Scenario::Joke), &[1]);
     assert_eq!(stage.tick(1_000), Some(Change::Show(second)));
-}
-
-#[test]
-fn some_actions_have_no_window() {
-    use butterbot_controller::stage::makes_window;
-    use butterbot_protocol::{Action, Idle, Scenario};
-
-    assert!(makes_window(Action::Idle(Idle::Poke)));
-    assert!(makes_window(Action::Listen));
-    assert!(makes_window(Action::Scenario(Scenario::Joke)));
-    // The bar on top shows this one; a window for it would stay for good.
-    assert!(!makes_window(Action::Idle(Idle::ShutUp)));
-    assert!(!makes_window(Action::Idle(Idle::PhoneNotif)));
-    assert!(!makes_window(Action::Scenario(Scenario::ReadNotifs)));
 }

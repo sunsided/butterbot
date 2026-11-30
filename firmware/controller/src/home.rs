@@ -2,14 +2,17 @@
 //! robot does, or the guide to the buttons while it does nothing. `HomeScreen`, `TopBar`,
 //! `GuideElement`, `HomeWindow` and `HoldPopupWindow` of the C++ firmware.
 //!
-//! Not ported: the fading of a window that goes, and the windows of their own that most
-//! actions have. Every action gets a window with its name for now.
+//! What a window shows comes from [`butterbot_controller::windows`]. Not ported: the fading
+//! of a window that goes. The C++ firmware gives each window its own spacing and text
+//! width; here all windows share one layout.
 
+use crate::movie::Movie;
+use crate::pictures::Pictures;
 use crate::screen::Screen;
 use crate::ui::{self, Page};
 use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::settings::Colors;
-use butterbot_protocol::Message;
+use butterbot_controller::windows::{self, Part};
 use esp_idf_svc::sys::lvgl;
 use std::ffi::CString;
 
@@ -21,6 +24,12 @@ const EDGE: i32 = 4;
 
 /// The width of a line of text in a window, in pixels.
 const TEXT_WIDTH: i32 = 80;
+
+/// The width of a sentence in the window for what the robot does, in pixels.
+const SENTENCE_WIDTH: i32 = 90;
+
+/// The space around a picture in a window, in pixels.
+const PICTURE_PADDING: i32 = 4;
 
 /// How long a picture of a charging battery stays, in ms.
 const CHARGE_FRAME_MS: u32 = 200;
@@ -131,6 +140,14 @@ struct Window {
     object: *mut lvgl::lv_obj_t,
     /// The framed box, for the content.
     content: *mut lvgl::lv_obj_t,
+    /// The bar with the title.
+    title_bar: *mut lvgl::lv_obj_t,
+    /// The title.
+    title_label: *mut lvgl::lv_obj_t,
+    /// The picture that cuts the top right corner.
+    corner: *mut lvgl::lv_obj_t,
+    /// The moving pictures in the content.
+    movies: Vec<Movie>,
     /// The bar that fills while a button is held, in a pop-up.
     bar: Option<*mut lvgl::lv_obj_t>,
     /// When the window appeared, in ms.
@@ -140,7 +157,7 @@ struct Window {
 }
 
 impl Window {
-    /// A window without content.
+    /// A window without content. Call [`Window::fit`] once the content is in.
     unsafe fn new(parent: *mut lvgl::lv_obj_t, title: &str, colors: Colors, now_ms: u32) -> Self {
         // SAFETY: the caller hands in a living parent on the thread of LVGL.
         unsafe {
@@ -176,28 +193,36 @@ impl Window {
             lvgl::lv_obj_set_style_bg_color(corner, ui::color(colors.tertiary), 0);
             lvgl::lv_obj_set_style_bg_opa(corner, ui::OPAQUE, 0);
 
-            let window = Self {
+            Self {
                 object,
                 content,
+                title_bar,
+                title_label,
+                corner,
+                movies: Vec::new(),
                 bar: None,
                 since_ms: now_ms,
                 fill_ms: 0,
-            };
-
-            window.fit(title_bar, title_label, corner);
-            window
+            }
         }
     }
 
-    /// Makes title bar and content equally wide, and puts the corner in its place.
-    unsafe fn fit(
-        &self,
-        title_bar: *mut lvgl::lv_obj_t,
-        title_label: *mut lvgl::lv_obj_t,
-        corner: *mut lvgl::lv_obj_t,
-    ) {
+    /// Makes title bar and content equally wide, and puts the corner in its place. Call it
+    /// whenever the content changed.
+    unsafe fn fit(&self) {
+        let Self {
+            title_bar,
+            title_label,
+            corner,
+            ..
+        } = *self;
+
         // SAFETY: all objects belong to this living window.
         unsafe {
+            // Forget the widths of the fit before.
+            lvgl::lv_obj_set_width(self.object, ui::SIZE_CONTENT);
+            lvgl::lv_obj_set_width(self.content, ui::SIZE_CONTENT);
+            lvgl::lv_obj_set_width(title_bar, ui::SIZE_CONTENT);
             lvgl::lv_obj_update_layout(self.content);
             lvgl::lv_obj_update_layout(title_bar);
 
@@ -221,14 +246,14 @@ impl Window {
         }
     }
 
-    /// Adds a line of text to the content.
-    unsafe fn add_text(&self, text: &str, colors: Colors) -> *mut lvgl::lv_obj_t {
+    /// Adds a text of this width to the content; it wraps.
+    unsafe fn add_text(&self, text: &str, width: i32, colors: Colors) -> *mut lvgl::lv_obj_t {
         // SAFETY: the content lives as long as the window.
         unsafe {
             let label = ui::label(self.content, text, colors.primary);
 
             lvgl::lv_obj_set_style_text_line_space(label, 3, 0);
-            lvgl::lv_obj_set_size(label, TEXT_WIDTH, ui::SIZE_CONTENT);
+            lvgl::lv_obj_set_size(label, width, ui::SIZE_CONTENT);
             ui::set_padding(label, 2, 2);
 
             label
@@ -236,8 +261,39 @@ impl Window {
     }
 }
 
+impl Window {
+    /// Adds a picture of the theme to the content, for example `fall.bin`.
+    unsafe fn add_picture(&self, name: &str) {
+        let Ok(path) = CString::new(format!("S:/{name}")) else {
+            return;
+        };
+
+        // SAFETY: the content lives as long as the window.
+        unsafe {
+            let image = ui::image(self.content, &path);
+
+            ui::set_padding(image, PICTURE_PADDING, PICTURE_PADDING);
+        }
+    }
+
+    /// Adds a moving picture of the theme to the content by its folder, for example
+    /// `dance`. One the theme lacks is left out.
+    unsafe fn add_movie(&mut self, pictures: &Pictures, folder: &str) {
+        // SAFETY: the content lives as long as the window, and longer than its movies.
+        unsafe {
+            if let Some(movie) = Movie::start(pictures, self.content, &format!("/{folder}"), true) {
+                ui::set_padding(movie.image(), PICTURE_PADDING, PICTURE_PADDING);
+                self.movies.push(movie);
+            }
+        }
+    }
+}
+
 impl Drop for Window {
     fn drop(&mut self) {
+        // The timers go before the pictures they change.
+        self.movies.clear();
+
         // SAFETY: the window was made on the thread of LVGL and cannot leave it; its
         // parent outlives it, because the home screen drops its windows first.
         unsafe { lvgl::lv_obj_delete(self.object) };
@@ -346,15 +402,36 @@ impl Home {
         unsafe { ui::set_hidden(self.muted, !muted) };
     }
 
-    /// Shows a window for a report of the robot in place of the one on screen.
-    pub fn show(&mut self, message: &Message, now_ms: u32) {
+    /// Shows a window for what the robot does in place of the one on screen. The pictures
+    /// of the theme must be loaded.
+    pub fn show(&mut self, pictures: &Pictures, content: &windows::Window, now_ms: u32) {
         self.window = None;
 
         // SAFETY: the container lives as long as the page.
         unsafe {
-            let title = format!("{:?}", message.action);
-            let window = Window::new(self.container, &title, self.colors, now_ms);
+            let mut window = Window::new(self.container, content.title, self.colors, now_ms);
+            // A sentence below a picture is centred, one on its own is not.
+            let centred = content.parts.len() > 1;
 
+            for part in &content.parts {
+                match part {
+                    Part::Picture(name) => window.add_picture(name),
+                    Part::Movie(folder) => window.add_movie(pictures, folder),
+                    Part::Text(text) => {
+                        let label = window.add_text(text, SENTENCE_WIDTH, self.colors);
+
+                        if centred {
+                            lvgl::lv_obj_set_style_text_align(
+                                label,
+                                lvgl::lv_text_align_t_LV_TEXT_ALIGN_CENTER,
+                                0,
+                            );
+                        }
+                    }
+                }
+            }
+
+            window.fit();
             self.window = Some(window);
         }
     }
@@ -388,6 +465,7 @@ impl Home {
                 lvgl::LV_PART_INDICATOR,
             );
             lvgl::lv_obj_set_style_bg_opa(bar, ui::OPAQUE, lvgl::LV_PART_INDICATOR);
+            popup.fit();
             lvgl::lv_obj_update_layout(popup.object);
             lvgl::lv_obj_align(popup.object, lvgl::lv_align_t_LV_ALIGN_CENTER, 0, 0);
 
@@ -410,7 +488,8 @@ impl Home {
             }
 
             ui::set_hidden(popup.object, false);
-            popup.add_text(text, self.colors);
+            popup.add_text(text, TEXT_WIDTH, self.colors);
+            popup.fit();
             lvgl::lv_obj_update_layout(popup.object);
             lvgl::lv_obj_align(popup.object, lvgl::lv_align_t_LV_ALIGN_CENTER, 0, 0);
         }

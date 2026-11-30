@@ -12,7 +12,7 @@
 //!     tick -- "window is 1 s old" --> Show
 //! ```
 
-use butterbot_protocol::{Action, Idle, Message, Scenario, State};
+use butterbot_protocol::{Action, Idle, Message, State};
 use std::collections::VecDeque;
 
 /// A window stays at least this long before the next one replaces it, in ms.
@@ -30,34 +30,16 @@ const MAX_WAITING: usize = 16;
 /// The first phase of listening, the one a new controller assumes.
 const LISTENING: u8 = 0;
 
-/// Whether the home screen has a window for an action. For the others it shows nothing
-/// new and keeps the window it has (`HomeScreen::createActionWindow` of the C++ firmware
-/// knows no such action).
-#[must_use]
-pub fn makes_window(action: Action) -> bool {
-    !matches!(
-        action,
-        Action::Rc(_)
-            | Action::Scenario(Scenario::ReadNotifs)
-            | Action::Idle(
-                Idle::None
-                    | Idle::PhoneNotif
-                    | Idle::BatteryLevel
-                    | Idle::ShutUp
-                    | Idle::SettingsSync
-            )
-    )
-}
-
 /// What the screen has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     /// Show a window for this report in place of the one on screen, if
-    /// [`makes_window`] says that its action has one. Call [`Stage::shown`] once the
-    /// window exists.
+    /// [`describe`](crate::windows::describe) has one for it; the window on screen stays
+    /// otherwise. Call [`Stage::shown`] once the window exists.
     Show(Message),
-    /// Hand these details to the window on screen.
-    Update(Vec<u8>),
+    /// The robot reported the action of the window on screen again, with these details.
+    /// Some windows take them, see [`follows_updates`](crate::windows::follows_updates).
+    Update(Message),
     /// Remove the window.
     Clear,
 }
@@ -160,7 +142,7 @@ impl Stage {
         let window = self.window.as_mut()?;
         window.updated_ms = now_ms;
 
-        Some(Change::Update(message.payload))
+        Some(Change::Update(message))
     }
 
     /// Says what the screen has to do at the time `now_ms`. Call it regularly, and not

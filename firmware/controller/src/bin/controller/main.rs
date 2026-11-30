@@ -10,7 +10,8 @@ use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
 use butterbot_controller::link::Status;
 use butterbot_controller::settings::Theme;
-use butterbot_controller::stage::{Change, Stage, makes_window};
+use butterbot_controller::stage::{Change, Stage};
+use butterbot_controller::windows::{describe, follows_updates};
 use butterbot_controller_firmware::board::Board;
 use butterbot_controller_firmware::home::Home;
 use butterbot_controller_firmware::lights::{Light, Lights};
@@ -174,14 +175,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 (Report::Message(message), Shown::Home(home)) => {
                     log::info!("robot: {message:?}");
-                    home.hear(message, now_ms);
+                    home.hear(&pictures, message, now_ms);
                 }
                 (Report::Message(_), _) => {}
             }
         }
 
         if let Shown::Home(home) = &mut shown {
-            for effect in home.act(&edges, now_ms) {
+            for effect in home.act(&pictures, &edges, now_ms) {
                 match effect {
                     Effect::Send(command) => {
                         log::info!("sending {command:?}");
@@ -196,7 +197,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 impl AtHome {
     /// Takes a report of the robot.
-    fn hear(&mut self, message: Message, now_ms: u32) {
+    fn hear(&mut self, pictures: &Pictures, message: Message, now_ms: u32) {
         match (message.action, message.payload.as_slice()) {
             (Action::Idle(Idle::BatteryLevel), &[level, charge]) => {
                 let charge = match charge {
@@ -215,34 +216,43 @@ impl AtHome {
 
         let change = self.stage.report(message, now_ms);
 
-        self.apply(change, now_ms);
+        self.apply(pictures, change, now_ms);
     }
 
     /// Does to the screen what the stage asks for.
-    fn apply(&mut self, change: Option<Change>, now_ms: u32) {
+    fn apply(&mut self, pictures: &Pictures, change: Option<Change>, now_ms: u32) {
         match change {
-            // The window on screen stays for an action that has none of its own.
-            Some(Change::Show(message)) if !makes_window(message.action) => {}
             Some(Change::Show(message)) => {
-                self.buttons.listening_over();
-                self.screen.show(&message, now_ms);
-                self.stage.shown(now_ms);
+                // SAFETY: only reads the random number generator of the chip.
+                let random = unsafe { esp_idf_svc::sys::esp_random() };
+
+                // The window on screen stays for a report that has none of its own.
+                if let Some(content) = describe(&message, random) {
+                    self.buttons.listening_over();
+                    self.screen.show(pictures, &content, now_ms);
+                    self.stage.shown(now_ms);
+                }
+            }
+            // The same window with new content; it is not a new one for the stage.
+            Some(Change::Update(message)) if follows_updates(message.action) => {
+                if let Some(content) = describe(&message, 0) {
+                    self.screen.show(pictures, &content, now_ms);
+                }
             }
             Some(Change::Clear) => {
                 self.buttons.listening_over();
                 self.screen.clear();
             }
-            // The windows have no details yet.
             Some(Change::Update(_)) | None => {}
         }
     }
 
     /// Lets time pass and takes the presses and releases of the buttons. Returns what is
     /// left to do outside the screen.
-    fn act(&mut self, edges: &[(Button, Edge)], now_ms: u32) -> Vec<Effect> {
+    fn act(&mut self, pictures: &Pictures, edges: &[(Button, Edge)], now_ms: u32) -> Vec<Effect> {
         let change = self.stage.tick(now_ms);
 
-        self.apply(change, now_ms);
+        self.apply(pictures, change, now_ms);
 
         // The C++ firmware never clears its note that the robot is idle, so remote control
         // may always be asked for.
