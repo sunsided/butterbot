@@ -49,8 +49,8 @@ const I2C_KILOHERTZ: u32 = 400;
 /// How long a chip may hold the clock line of an I²C bus before a transfer fails.
 const I2C_CLOCK_HELD: Duration = Duration::from_millis(100);
 
-/// Gain of the speaker: quiet, for the desk, but to be heard by day.
-const GAIN: f32 = 0.5;
+/// Gain of the speaker: quiet, for the desk.
+const GAIN: f32 = 0.25;
 
 /// Stack of the thread that reports the memory, in bytes.
 const REPORT_STACK_BYTES: usize = 6 * 1024;
