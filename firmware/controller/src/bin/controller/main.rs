@@ -1,16 +1,17 @@
 //! The firmware of the controller: the intro, the pairing screen while the controller
-//! looks for the robot, and the home screen while the link is ready.
+//! looks for the robot, the home screen while the link is ready, and the settings.
 //!
-//! Not ported yet: the list of actions, the settings, remote control, the patterns of the
-//! lights, and switching off after a time without a button.
+//! Not ported yet: remote control, the patterns of the lights, and switching off after a
+//! time without a button.
 //!
 //! As the C++ firmware, it switches the controller off when the battery is empty.
 
 use butterbot_behaviour::battery::{Charge, Level};
 use butterbot_controller::actions::{Choice, Menu};
 use butterbot_controller::buttons::{Button, Context, Debounce, Edge, Effect, Home as Buttons};
+use butterbot_controller::keys::Keys;
 use butterbot_controller::link::Status;
-use butterbot_controller::settings::Theme;
+use butterbot_controller::settings::{Edit, Editor, Row, Settings, Theme};
 use butterbot_controller::stage::{Change, Stage};
 use butterbot_controller::windows::{describe, follows_updates};
 use butterbot_controller_firmware::board::Board;
@@ -21,8 +22,10 @@ use butterbot_controller_firmware::movie::Movie;
 use butterbot_controller_firmware::pictures::{Pictures, ROOT};
 use butterbot_controller_firmware::power;
 use butterbot_controller_firmware::screen::Screen;
+use butterbot_controller_firmware::settings::Settings as SettingsScreen;
+use butterbot_controller_firmware::store::Store;
 use butterbot_controller_firmware::ui::{self, Page};
-use butterbot_protocol::{Action, Drive, Idle, Message};
+use butterbot_protocol::{Action, Command, Drive, Idle, Message};
 use esp_idf_svc::bt::BtDriver;
 use esp_idf_svc::fs::spiffs::Spiffs;
 use esp_idf_svc::hal::delay::FreeRtos;
@@ -70,6 +73,8 @@ enum Shown {
     Nothing,
     /// The home screen, while the link is ready.
     Home(Box<AtHome>),
+    /// The settings, until the joystick is clicked.
+    Settings(Box<AtSettings>),
 }
 
 /// The home screen with what decides what it shows.
@@ -84,6 +89,51 @@ struct AtHome {
     menu: Option<Menu>,
     /// The entry the list of actions had in focus when it last went.
     last_action: usize,
+    /// Whether the settings were chosen in the list of actions.
+    wants_settings: bool,
+}
+
+/// The settings screen with what decides what it shows.
+struct AtSettings {
+    /// The screen.
+    screen: SettingsScreen,
+    /// The settings as changed so far, and the line in focus.
+    editor: Editor,
+    /// The joystick as keys.
+    keys: Keys,
+}
+
+/// What the robot last told about itself, for a home screen that is built anew.
+#[derive(Default)]
+struct Seen {
+    /// The level of its battery and whether it charges.
+    battery: Option<(u8, Charge)>,
+    /// Whether it keeps quiet.
+    muted: bool,
+}
+
+/// The controller between its parts: what is on the display, the link and the settings.
+struct App {
+    /// What is on the display. Dropped before the pictures it shows.
+    shown: Shown,
+    /// The pictures of the screen on the display.
+    pictures: Pictures,
+    /// The display.
+    screen: Screen,
+    /// The lights and the backlight.
+    lights: Lights,
+    /// The link to the robot.
+    link: Arc<Link>,
+    /// Where the settings are kept.
+    store: Store,
+    /// The settings.
+    settings: Settings,
+    /// Whether the link to the robot is ready.
+    connected: bool,
+    /// What the robot last told about itself.
+    seen: Seen,
+    /// The level of the battery of the controller.
+    level: Level,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -92,7 +142,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let Board {
         mut lights,
-        mut screen,
+        screen,
         mut battery,
         mut stick,
         buttons,
@@ -101,6 +151,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     } = Board::start(Peripherals::take()?)?;
     // Never erased, whatever its state: it holds the bond with the robot.
     let nvs = EspDefaultNvsPartition::take_with(false)?;
+    let store = Store::open(nvs.clone())?;
+    let settings = store.load();
+
+    log::info!("{settings:?}");
+
     let (reports, inbox) = mpsc::channel();
     let link = Link::start(Arc::new(BtDriver::new(modem, Some(nvs))?), reports)?;
     // SAFETY: nothing else uses the partition. It is the one the stock firmware filled
@@ -108,15 +163,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let storage = unsafe { Spiffs::new("storage") }?;
     let _mounted = MountedSpiffs::mount(storage, ROOT, 16)?;
     let pictures = Pictures::new(&screen);
-    // The settings are not stored yet: the first theme it is.
-    let theme = Theme::default();
     let started = Instant::now();
     let mut contacts = [Debounce::default(); 5];
     let mut since_battery_ms = 0;
-    let mut shown = Shown::Intro(cinema(&screen, &pictures, "intro.sz.hs", "/intro", false)?);
+
+    // Never dark, whatever is stored: the settings screen could not be read to mend it.
+    lights.set(Light::Backlight, settings.brightness.max(0.1))?;
+
+    let mut app = App {
+        shown: Shown::Intro(cinema(&screen, &pictures, "intro.sz.hs", "/intro", false)?),
+        pictures,
+        screen,
+        lights,
+        link,
+        store,
+        settings,
+        connected: false,
+        seen: Seen::default(),
+        level: battery.level(),
+    };
 
     loop {
-        let wait_ms = screen.update().min(BUTTONS_EVERY_MS);
+        let wait_ms = app.screen.update().min(BUTTONS_EVERY_MS);
         // Wraps after 49 days, which the rules for the buttons and windows expect.
         #[expect(clippy::cast_possible_truncation, reason = "see the comment above")]
         let now_ms = started.elapsed().as_millis() as u32;
@@ -128,7 +196,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some((button, contact.read(pin.is_low(), now_ms)?))
             })
             .collect();
-
         // Read all the time: the joystick is smoothed over its readings.
         let position = stick.read()?;
 
@@ -138,70 +205,235 @@ fn main() -> Result<(), Box<dyn Error>> {
         if since_battery_ms >= BATTERY_EVERY_MS {
             since_battery_ms = 0;
             battery.read()?;
-
-            if battery.level() == Level::Critical {
-                log::error!("battery empty, switching off");
-                power::shutdown(&mut lights);
-            }
-
-            if let Shown::Home(home) = &mut shown {
-                home.screen.set_controller_battery(battery.level());
-            }
-        }
-
-        // The intro ends by itself.
-        if matches!(&shown, Shown::Intro(intro) if intro.movie.as_ref().is_none_or(Movie::is_done))
-        {
-            drop(std::mem::replace(&mut shown, Shown::Nothing));
-            shown = Shown::Pairing(pairing(&screen, &pictures)?);
-            link.connect()?;
+            app.battery(battery.level());
         }
 
         for report in inbox.try_iter() {
-            match (report, &mut shown) {
-                (Report::Status(Status::Ready), _) => {
-                    log::info!("link: ready");
-                    connection_lights(&mut lights, true)?;
-                    drop(std::mem::replace(&mut shown, Shown::Nothing));
-                    pictures.load(theme.archive())?;
-                    shown = Shown::Home(Box::new(AtHome {
-                        screen: Home::open(&screen, theme.colors(), battery.level()),
-                        stage: Stage::new(),
-                        buttons: Buttons::new(),
-                        menu: None,
-                        last_action: 0,
-                    }));
-                }
-                (Report::Status(status), current) => {
-                    log::info!("link: {status:?}");
-                    connection_lights(&mut lights, false)?;
-
-                    if matches!(current, Shown::Home(_)) {
-                        drop(std::mem::replace(current, Shown::Nothing));
-                        *current = Shown::Pairing(pairing(&screen, &pictures)?);
-                    }
-
-                    // The controller looks until it has the robot.
-                    link.connect()?;
-                }
-                (Report::Message(message), Shown::Home(home)) => {
-                    home.hear(&pictures, message, now_ms);
-                }
-                (Report::Message(_), _) => {}
-            }
+            app.on_report(report, now_ms)?;
         }
 
-        if let Shown::Home(home) = &mut shown {
-            for effect in home.act(&pictures, &edges, position, now_ms) {
-                match effect {
-                    Effect::Send(command) => {
-                        log::info!("sending {command:?}");
-                        link.send(&command)?;
-                    }
-                    other => log::info!("not ported yet: {other:?}"),
+        app.step(&edges, position, now_ms)?;
+    }
+}
+
+/// Whether the robot charges, by the number in its report.
+fn charge(number: u8) -> Charge {
+    match number {
+        1 => Charge::Charging,
+        2 => Charge::Full,
+        _ => Charge::Unplugged,
+    }
+}
+
+impl App {
+    /// Takes the level of the battery of the controller. As the C++ firmware, the
+    /// controller switches off when the battery is empty.
+    fn battery(&mut self, level: Level) {
+        self.level = level;
+
+        if level == Level::Critical {
+            log::error!("battery empty, switching off");
+            power::shutdown(&mut self.lights);
+        }
+
+        if let Shown::Home(home) = &mut self.shown {
+            home.screen.set_controller_battery(level);
+        }
+    }
+
+    /// Shows the pairing screen.
+    fn open_pairing(&mut self) -> std::io::Result<()> {
+        // The old screen goes before its pictures do.
+        self.shown = Shown::Nothing;
+        self.shown = Shown::Pairing(pairing(&self.screen, &self.pictures)?);
+
+        Ok(())
+    }
+
+    /// Shows the home screen, with what the robot told so far.
+    fn open_home(&mut self) -> std::io::Result<()> {
+        let theme = self.settings.theme;
+
+        self.shown = Shown::Nothing;
+        self.pictures.load(theme.archive())?;
+
+        let mut screen = Home::open(&self.screen, theme.colors(), self.level);
+
+        if let Some((level, charge)) = self.seen.battery {
+            screen.set_robot_battery(level, charge);
+        }
+
+        screen.set_muted(self.seen.muted);
+        self.shown = Shown::Home(Box::new(AtHome {
+            screen,
+            stage: Stage::new(),
+            buttons: Buttons::new(),
+            menu: None,
+            last_action: 0,
+            wants_settings: false,
+        }));
+
+        Ok(())
+    }
+
+    /// Shows the settings screen as `editor` has it, in the theme chosen there.
+    fn open_settings(&mut self, editor: Editor) -> std::io::Result<()> {
+        let theme = editor.settings().theme;
+
+        self.shown = Shown::Nothing;
+        self.pictures.load(theme.archive())?;
+        self.shown = Shown::Settings(Box::new(AtSettings {
+            screen: SettingsScreen::open(&self.screen, theme.colors(), &editor),
+            editor,
+            keys: Keys::default(),
+        }));
+
+        Ok(())
+    }
+
+    /// Takes the settings from the screen, stores them, tells the robot and goes back to
+    /// where the settings were opened from.
+    fn leave_settings(&mut self) -> Result<(), Box<dyn Error>> {
+        if let Shown::Settings(at) = &self.shown {
+            self.settings = at.editor.settings();
+        }
+
+        self.store.save(&self.settings)?;
+
+        if self.connected {
+            self.link.send(&Command::Settings(self.settings.robot()))?;
+            self.open_home()?;
+        } else {
+            self.open_pairing()?;
+        }
+
+        Ok(())
+    }
+
+    /// Takes what the link reports.
+    fn on_report(&mut self, report: Report, now_ms: u32) -> Result<(), Box<dyn Error>> {
+        match report {
+            Report::Status(Status::Ready) => {
+                log::info!("link: ready");
+                self.connected = true;
+                connection_lights(&mut self.lights, true)?;
+                // As the C++ firmware: the robot takes the settings the controller has.
+                self.link.send(&Command::Settings(self.settings.robot()))?;
+
+                if !matches!(self.shown, Shown::Settings(_)) {
+                    self.open_home()?;
                 }
             }
+            Report::Status(status) => {
+                log::info!("link: {status:?}");
+                self.connected = false;
+                self.seen = Seen::default();
+                connection_lights(&mut self.lights, false)?;
+
+                if matches!(self.shown, Shown::Home(_)) {
+                    self.open_pairing()?;
+                }
+
+                // The controller looks until it has the robot.
+                self.link.connect()?;
+            }
+            Report::Message(message) => self.on_message(message, now_ms)?,
         }
+
+        Ok(())
+    }
+
+    /// Takes a report of the robot.
+    fn on_message(&mut self, message: Message, now_ms: u32) -> Result<(), Box<dyn Error>> {
+        match (message.action, message.payload.as_slice()) {
+            (Action::Idle(Idle::BatteryLevel), &[level, number]) => {
+                self.seen.battery = Some((level, charge(number)));
+            }
+            (Action::Idle(Idle::ShutUp), &[muted, ..]) => self.seen.muted = muted != 0,
+            // The robot changed its settings itself, for example on a voice command.
+            (Action::Idle(Idle::SettingsSync), bytes) => {
+                if let Some(robot) = butterbot_protocol::Settings::decode(bytes) {
+                    self.settings.take(robot);
+                    self.store.save(&self.settings)?;
+
+                    if let Shown::Settings(at) = &mut self.shown {
+                        at.editor.sync(robot);
+                        at.screen.show(&at.editor);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        if let Shown::Home(home) = &mut self.shown {
+            home.hear(&self.pictures, message, now_ms);
+        }
+
+        Ok(())
+    }
+
+    /// Lets time pass on the screen on the display and takes the buttons and the
+    /// joystick.
+    fn step(
+        &mut self,
+        edges: &[(Button, Edge)],
+        position: Drive,
+        now_ms: u32,
+    ) -> Result<(), Box<dyn Error>> {
+        let clicked = edges.contains(&(Button::Joystick, Edge::Release));
+
+        match &mut self.shown {
+            // The intro ends by itself.
+            Shown::Intro(intro) if intro.movie.as_ref().is_none_or(Movie::is_done) => {
+                self.open_pairing()?;
+                self.link.connect()?;
+            }
+            Shown::Pairing(_) if clicked => self.open_settings(Editor::new(self.settings))?,
+            Shown::Settings(_) if clicked => self.leave_settings()?,
+            Shown::Settings(at) => {
+                at.screen.tick(now_ms);
+
+                let pressed = at.keys.read(position, now_ms);
+
+                match pressed.and_then(|key| at.editor.press(key)) {
+                    // Another theme has other pictures and colours: the screen is built
+                    // anew.
+                    Some(Edit::Value(Row::Theme)) => {
+                        let editor = at.editor.clone();
+
+                        self.open_settings(editor)?;
+                    }
+                    Some(edit) => {
+                        if edit == Edit::Value(Row::Brightness) {
+                            let brightness = at.editor.settings().brightness;
+
+                            self.lights.set(Light::Backlight, brightness)?;
+                        }
+
+                        at.screen.show(&at.editor);
+                    }
+                    None => {}
+                }
+            }
+            Shown::Home(home) => {
+                for effect in home.act(&self.pictures, edges, position, now_ms) {
+                    match effect {
+                        Effect::Send(command) => {
+                            log::info!("sending {command:?}");
+                            self.link.send(&command)?;
+                        }
+                        other => log::info!("not ported yet: {other:?}"),
+                    }
+                }
+
+                if home.wants_settings {
+                    self.open_settings(Editor::new(self.settings))?;
+                }
+            }
+            Shown::Intro(_) | Shown::Pairing(_) | Shown::Nothing => {}
+        }
+
+        Ok(())
     }
 }
 
@@ -216,14 +448,8 @@ impl AtHome {
         );
 
         match (message.action, message.payload.as_slice()) {
-            (Action::Idle(Idle::BatteryLevel), &[level, charge]) => {
-                let charge = match charge {
-                    1 => Charge::Charging,
-                    2 => Charge::Full,
-                    _ => Charge::Unplugged,
-                };
-
-                self.screen.set_robot_battery(level, charge);
+            (Action::Idle(Idle::BatteryLevel), &[level, number]) => {
+                self.screen.set_robot_battery(level, charge(number));
             }
             // The C++ firmware never notes this, so its picture never shows.
             (Action::Idle(Idle::ShutUp), &[muted, ..]) => self.screen.set_muted(muted != 0),
@@ -312,7 +538,7 @@ impl AtHome {
                 Effect::ChooseAction => {
                     match self.menu.as_ref().map(Menu::choice) {
                         Some(Choice::Entry(entry)) => rest.push(Effect::Send(entry.command())),
-                        Some(Choice::Settings) => log::info!("not ported yet: settings"),
+                        Some(Choice::Settings) => self.wants_settings = true,
                         None => {}
                     }
 

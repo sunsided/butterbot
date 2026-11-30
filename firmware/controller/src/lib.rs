@@ -16,4 +16,6 @@ pub mod movie;
 pub mod pictures;
 pub mod power;
 pub mod screen;
+pub mod settings;
+pub mod store;
 pub mod ui;

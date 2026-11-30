@@ -139,17 +139,17 @@ impl Battery {
 }
 
 /// A window: a title bar and a framed box below it.
-struct Window {
+pub(crate) struct Window {
     /// The whole window.
-    object: *mut lvgl::lv_obj_t,
+    pub(crate) object: *mut lvgl::lv_obj_t,
     /// The framed box, for the content.
-    content: *mut lvgl::lv_obj_t,
+    pub(crate) content: *mut lvgl::lv_obj_t,
     /// The bar with the title.
-    title_bar: *mut lvgl::lv_obj_t,
+    pub(crate) title_bar: *mut lvgl::lv_obj_t,
     /// The title.
     title_label: *mut lvgl::lv_obj_t,
     /// The picture that cuts the top right corner.
-    corner: *mut lvgl::lv_obj_t,
+    pub(crate) corner: *mut lvgl::lv_obj_t,
     /// The moving pictures in the content.
     movies: Vec<Movie>,
     /// The bar that fills while a button is held, in a pop-up.
@@ -162,7 +162,12 @@ struct Window {
 
 impl Window {
     /// A window without content. Call [`Window::fit`] once the content is in.
-    unsafe fn new(parent: *mut lvgl::lv_obj_t, title: &str, colors: Colors, now_ms: u32) -> Self {
+    pub(crate) unsafe fn new(
+        parent: *mut lvgl::lv_obj_t,
+        title: &str,
+        colors: Colors,
+        now_ms: u32,
+    ) -> Self {
         // SAFETY: the caller hands in a living parent on the thread of LVGL.
         unsafe {
             let object = ui::plain_box(parent);
