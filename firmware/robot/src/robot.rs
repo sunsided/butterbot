@@ -787,6 +787,10 @@ impl Robot {
 
     /// Mutes the robot, or lets it speak again, and tells the controller. Speaking again
     /// starts with a sound, unless the robot is busy.
+    ///
+    /// Muting only turns the speaker down, as in the C++ firmware (`toggleMute` in
+    /// `main.cpp`): the robot still says every sentence in full, without sound, and is busy
+    /// for as long as that takes. A muted robot therefore reacts late.
     fn toggle_mute(&mut self) {
         self.muted = !self.muted;
         self.audio
