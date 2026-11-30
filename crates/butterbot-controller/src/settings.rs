@@ -166,11 +166,17 @@ impl Settings {
     /// Reads stored settings. A value that is missing or unknown becomes the one of a new
     /// controller. The C++ firmware checks neither brightness nor theme; this does, because
     /// both are used without a further check.
+    ///
+    /// The C++ firmware up to 1.0.1 stored eight bytes, without the settings of the
+    /// robot: where those are now, it had two bytes of padding. Read as settings they
+    /// switch both sensors of the robot off, so anything shorter than [`Settings::LEN`]
+    /// has the settings of the robot of a new controller.
     #[must_use]
     pub fn decode(stored: &[u8]) -> Self {
         let new = Self::default();
         let byte = |at: usize| stored.get(at).copied();
-        let number = |at: usize| byte(at).map(u32::from);
+        let with_robot = stored.len() >= Self::LEN;
+        let number = |at: usize| byte(at).filter(|_| with_robot).map(u32::from);
         let brightness = stored
             .first_chunk()
             .map(|bytes| f32::from_le_bytes(*bytes))

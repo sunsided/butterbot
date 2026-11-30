@@ -276,8 +276,9 @@ impl App {
         Ok(())
     }
 
-    /// Shows the settings screen as `editor` has it, in the theme chosen there.
-    fn open_settings(&mut self, editor: Editor) -> std::io::Result<()> {
+    /// Shows the settings screen as `editor` has it, in the theme chosen there. `keys`
+    /// says what the joystick did so far, so a held joystick does not count anew.
+    fn open_settings(&mut self, editor: Editor, keys: Keys) -> std::io::Result<()> {
         let theme = editor.settings().theme;
 
         self.shown = Shown::Nothing;
@@ -285,7 +286,7 @@ impl App {
         self.shown = Shown::Settings(Box::new(AtSettings {
             screen: SettingsScreen::open(&self.screen, theme.colors(), &editor),
             editor,
-            keys: Keys::default(),
+            keys,
         }));
 
         Ok(())
@@ -388,7 +389,9 @@ impl App {
                 self.open_pairing()?;
                 self.link.connect()?;
             }
-            Shown::Pairing(_) if clicked => self.open_settings(Editor::new(self.settings))?,
+            Shown::Pairing(_) if clicked => {
+                self.open_settings(Editor::new(self.settings), Keys::default())?;
+            }
             Shown::Settings(_) if clicked => self.leave_settings()?,
             Shown::Settings(at) => {
                 at.screen.tick(now_ms);
@@ -399,9 +402,9 @@ impl App {
                     // Another theme has other pictures and colours: the screen is built
                     // anew.
                     Some(Edit::Value(Row::Theme)) => {
-                        let editor = at.editor.clone();
+                        let (editor, keys) = (at.editor.clone(), at.keys.clone());
 
-                        self.open_settings(editor)?;
+                        self.open_settings(editor, keys)?;
                     }
                     Some(edit) => {
                         if edit == Edit::Value(Row::Brightness) {
@@ -427,7 +430,7 @@ impl App {
                 }
 
                 if home.wants_settings {
-                    self.open_settings(Editor::new(self.settings))?;
+                    self.open_settings(Editor::new(self.settings), Keys::default())?;
                 }
             }
             Shown::Intro(_) | Shown::Pairing(_) | Shown::Nothing => {}

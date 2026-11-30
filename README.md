@@ -150,7 +150,7 @@ cp butterbot.example.nova butterbot.nova
 |---|---|---|
 | `gain` | Loudness of the speaker, 0 to 1 | 0.5 |
 | `speed_limit` | Highest motor speed, in percent | 60 |
-| `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start in place of what the controller stored. See [the hardware](#the-hardware) before choosing `on` | The stored setting counts |
+| `bottom_sensor` | `off`, `reduced` or `on`: how the sensor under the robot is used, set at every start of the robot. A controller with this firmware, or with stock firmware newer than 1.0.1, sends its own setting at every connection, which then counts. See [the hardware](#the-hardware) before choosing `on` | The stored setting counts |
 
 | Field of `controller` | Meaning | Without the file |
 |---|---|---|

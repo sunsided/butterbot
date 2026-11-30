@@ -120,3 +120,21 @@ fn the_robot_can_overrule_its_settings_on_screen() {
     assert_eq!(editor.value(Row::Activity), "CHILL");
     assert_eq!(editor.settings().robot().activity, ActivityMode::Chill);
 }
+
+#[test]
+fn settings_of_the_first_firmware_say_nothing_about_the_robot() {
+    // Eight bytes as the C++ firmware 1.0 stored them: brightness, theme, timeout and two
+    // bytes of padding.
+    let mut stored = Settings::default().encode()[..8].to_vec();
+
+    stored[4] = Theme::Rose as u8;
+    stored[6] = 0;
+    stored[7] = 0;
+
+    let settings = Settings::decode(&stored);
+
+    assert_eq!(settings.theme, Theme::Rose);
+    assert_eq!(settings.front_sensor, FrontSensorMode::On);
+    assert_eq!(settings.bottom_sensor, BottomSensorMode::Reduced);
+    assert_eq!(settings.activity, ActivityMode::Active);
+}
