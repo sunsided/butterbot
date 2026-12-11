@@ -16,6 +16,8 @@
 /// Exports commonly used traits.
 pub mod prelude {
     pub use crate::{ReadableRegister, Register, WritableRegister};
+    // Brings `REGISTER_ADDRESS` into scope without shadowing this crate's `Register`.
+    pub use hardware_registers::Register as _;
     pub use hardware_registers::i2c::*;
     pub use hardware_registers::register_address::RegisterAddress8;
     pub use hardware_registers::sizes::R1;
@@ -28,6 +30,15 @@ macro_rules! register {
         impl $crate::Register for $type {}
         impl $crate::prelude::HardwareRegister<$crate::prelude::R1> for $type {}
 
+        impl ::hardware_registers::Register<$crate::prelude::RegisterAddress8, $crate::prelude::R1>
+            for $type
+        {
+            type Backing = u8;
+
+            const REGISTER_ADDRESS: $crate::prelude::RegisterAddress8 =
+                $crate::prelude::RegisterAddress8::new(($addr).addr());
+        }
+
         impl
             $crate::prelude::I2CRegister<
                 $crate::prelude::DeviceAddress7,
@@ -35,12 +46,8 @@ macro_rules! register {
                 $crate::prelude::R1,
             > for $type
         {
-            type Backing = u8;
-
             const DEFAULT_DEVICE_ADDRESS: $crate::prelude::DeviceAddress7 =
                 $crate::prelude::DeviceAddress7::new($crate::DEFAULT_DEVICE_ADDRESS);
-            const REGISTER_ADDRESS: $crate::prelude::RegisterAddress8 =
-                $crate::prelude::RegisterAddress8::new(($addr).addr());
         }
     };
 }

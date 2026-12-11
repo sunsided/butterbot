@@ -15,8 +15,8 @@ rust-version = "1.85"
 [workspace.dependencies]
 bitfield-struct = "0.13.0"
 embedded-hal = "1.0.0"
-fake-bus = "0.1.0"
-hardware-registers = { version = "0.4.1", default-features = false, features = ["i2c"] }
+fake-bus = "0.2.0"
+hardware-registers = { version = "0.5.0", default-features = false, features = ["i2c"] }
 bm8563-registers = { version = "0.1.0", path = "crates/bm8563-registers" }
 sc7a20-registers = { version = "0.1.0", path = "crates/sc7a20-registers" }
 tca9555-registers = { version = "0.1.0", path = "crates/tca9555-registers" }
